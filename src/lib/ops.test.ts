@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { initialData } from './constants';
+import { fitShelf } from './fit';
+import * as ops from './ops';
+import { reducer, type StoreState } from './store';
+import type { BoxItem, WallItem } from './types';
+
+const base = () => initialData();
+
+describe('部屋・配置', () => {
+  it('部屋を縮めるとはみ出したラックが内側に寄る', () => {
+    const d = ops.resizeRoom(base(), 20, 20);
+    expect(d.room).toEqual({ cols: 20, rows: 20 });
+    for (const it of d.items) {
+      if ('x' in it) {
+        expect(it.x + it.w).toBeLessThanOrEqual(20);
+        expect(it.y + it.h).toBeLessThanOrEqual(20);
+      } else {
+        expect(it.pos + it.len).toBeLessThanOrEqual(20);
+      }
+    }
+  });
+
+  it('回転で幅と奥行が入れ替わる', () => {
+    const d = ops.rotateItem(base(), 'A');
+    const a = d.items.find((i) => i.id === 'A') as BoxItem;
+    expect([a.w, a.h]).toEqual([3, 7]);
+  });
+
+  it('ラックを追加すると空いているアルファベット、なければR番号', () => {
+    const { item } = ops.addItem(base(), 'rack');
+    expect(item.id).toBe('R1');
+    expect(item.name).toBe('ラックR1');
+    const small = { ...base(), items: [] };
+    expect(ops.addItem(small, 'rack').item.id).toBe('A');
+  });
+
+  it('入口は壁の範囲に収まる', () => {
+    const d = ops.updateItem(base(), 'door2', { pos: 100 });
+    const door = d.items.find((i) => i.id === 'door2') as WallItem;
+    expect(door.pos + door.len).toBe(40);
+  });
+});
+
+describe('機器', () => {
+  it('登録・移動・仮置き・元の場所の記録', () => {
+    let d = base();
+    const r = ops.addModel(d, { name: 'POS 1号機', short: 'POS1', cat: 'pos', modelNo: '', maker: '', memo: '', photoIds: [] });
+    d = r.data;
+    const u = ops.addUnit(d, r.model.id, { itemId: 'A', level: 0 });
+    d = u.data;
+    expect(ops.unitsAt(d, 'A', 0)).toHaveLength(1);
+    d = ops.moveUnit(d, u.unit.id, null);
+    const moved = d.units[0];
+    expect(moved.place).toBeNull();
+    expect(moved.prev).toEqual({ itemId: 'A', level: 0 });
+    expect(ops.placeName(d, moved.prev)).toBe('ラックA・上段');
+    d = ops.moveUnit(d, u.unit.id, { itemId: 'B', level: 2 });
+    expect(d.units[0].prev).toBeNull();
+  });
+
+  it('ラックを削除すると中の機器は仮置きへ', () => {
+    let d = base();
+    const r = ops.addModel(d, { name: 'X', short: 'X', cat: 'other', modelNo: '', maker: '', memo: '', photoIds: [] });
+    d = ops.addUnit(r.data, r.model.id, { itemId: 'C', level: 1 }).data;
+    const res = ops.removeItem(d, 'C');
+    expect(res.moved).toBe(1);
+    expect(ops.isOnTray(res.data, res.data.units[0])).toBe(true);
+  });
+
+  it('最後の1台を削除すると機種も消える', () => {
+    let d = base();
+    const r = ops.addModel(d, { name: 'X', short: 'X', cat: 'other', modelNo: '', maker: '', memo: '', photoIds: [] });
+    const a = ops.addUnit(r.data, r.model.id, null);
+    const b = ops.addUnit(a.data, r.model.id, null);
+    d = ops.removeUnit(b.data, a.unit.id);
+    expect(d.models).toHaveLength(1);
+    d = ops.removeUnit(d, b.unit.id);
+    expect(d.models).toHaveLength(0);
+  });
+
+  it('置き場所の選択肢にラック3段と机1段が並ぶ', () => {
+    const opts = ops.placeOptions(base());
+    expect(opts[0].key).toBe('tray');
+    expect(opts.filter((o) => o.key.startsWith('A|'))).toHaveLength(3);
+    expect(opts.filter((o) => o.key.startsWith('desk1|'))).toHaveLength(1);
+  });
+});
+
+describe('段の表示の縮め方', () => {
+  const names = ['POS1', 'POS2', '釣1', 'セA', 'フC'];
+  it('広ければ略称', () => {
+    expect(fitShelf(names, (s) => s, 300, 1).mode).toBe('text');
+  });
+  it('狭ければ頭文字', () => {
+    const f = fitShelf(names, (s) => s, 80, 1);
+    expect(f.mode).toBe('initial');
+    expect(f.more).toBe(0);
+  });
+  it('もっと狭ければ +n', () => {
+    const f = fitShelf(names, (s) => s, 40, 1);
+    expect(f.more).toBeGreaterThan(0);
+    expect(f.shown.length + f.more).toBe(5);
+  });
+});
+
+describe('元に戻す・版', () => {
+  const s0 = (): StoreState => ({ data: base(), past: [], future: [], log: [], snapshots: [] });
+  it('apply → undo → redo', () => {
+    let s = s0();
+    const d1 = ops.rotateItem(s.data, 'A');
+    s = reducer(s, { type: 'apply', data: d1, text: '回転' });
+    expect(s.past).toHaveLength(1);
+    s = reducer(s, { type: 'undo' });
+    expect((s.data.items.find((i) => i.id === 'A') as BoxItem).w).toBe(7);
+    s = reducer(s, { type: 'redo' });
+    expect((s.data.items.find((i) => i.id === 'A') as BoxItem).w).toBe(3);
+  });
+  it('版を保存して戻せる', () => {
+    let s = reducer(s0(), { type: 'snapshotSave', name: '掃除前' });
+    const id = s.snapshots[0].id;
+    s = reducer(s, { type: 'apply', data: ops.removeItem(s.data, 'A').data, text: '削除' });
+    expect(s.data.items.some((i) => i.id === 'A')).toBe(false);
+    s = reducer(s, { type: 'snapshotRestore', id });
+    expect(s.data.items.some((i) => i.id === 'A')).toBe(true);
+  });
+});
