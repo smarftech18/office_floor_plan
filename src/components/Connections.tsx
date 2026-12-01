@@ -14,17 +14,11 @@ export function LinkIcon({ size = 12 }: { size?: number }) {
   );
 }
 
-/** 2台をつなぐ。付け替えになる場合は確認してから */
-export function connectWithConfirm(data: LayoutData, a: string, b: string, onApply: Apply): boolean {
-  const r = ops.connectUnits(data, a, b);
-  if (r.data === data) return false;
-  if (r.removed.length) {
-    const lines = r.removed.map((c) => `・${ops.unitLabel(data, c.a, false)} ↔ ${ops.unitLabel(data, c.b, false)}`).join('\n');
-    if (!window.confirm(`次の接続を外して、つなぎ替えます。\n${lines}\nよろしいですか？`)) return false;
-  }
-  const text = `${ops.unitLabel(data, a, false)} と ${ops.unitLabel(data, b, false)} を接続`
-    + (r.removed.length ? `（${r.removed.map((c) => `${ops.unitLabel(data, c.a, false)}↔${ops.unitLabel(data, c.b, false)}`).join('、')} を解除）` : '');
-  onApply(r.data, text);
+/** 2台をつなぐ */
+export function connect(data: LayoutData, a: string, b: string, onApply: Apply): boolean {
+  const d = ops.connectUnits(data, a, b);
+  if (d === data) return false;
+  onApply(d, `${ops.unitLabel(data, a, false)} と ${ops.unitLabel(data, b, false)} を接続`);
   return true;
 }
 
@@ -88,6 +82,13 @@ export function UnitConnections({ data, unitId, onApply }: { data: LayoutData; u
                 <span className="small muted">{pu ? ops.placeName(data, ops.isOnTray(data, pu) ? null : pu.place) : ''}</span>
                 <span className="small muted mono">{fmtTime(conn.since)}〜</span>
               </div>
+              <span style={{ width: 170 }}>
+                <UnitSelect data={data} value="" exclude={exclude} placeholder="つなぎ替え…" ariaLabel={`${pm?.name ?? ''} からつなぎ替える先`}
+                  onChange={(to) => {
+                    if (!to) return;
+                    onApply(ops.reconnect(data, conn.id, unitId, to), `${ops.unitLabel(data, unitId, false)} の接続を ${ops.unitLabel(data, partnerId, false)} から ${ops.unitLabel(data, to, false)} につなぎ替え`);
+                  }} />
+              </span>
               <button className="btn danger" onClick={() => onApply(ops.disconnect(data, conn.id), `${ops.unitLabel(data, unitId, false)} と ${ops.unitLabel(data, partnerId, false)} の接続を解除`)}>外す</button>
             </div>
           );
@@ -95,9 +96,9 @@ export function UnitConnections({ data, unitId, onApply }: { data: LayoutData; u
         {list.length === 0 && <span className="small muted">つながっている機器はありません</span>}
         <div className="bar">
           <UnitSelect data={data} value={pick} onChange={setPick} exclude={exclude} placeholder="つなぐ機器を選ぶ…" ariaLabel="つなぐ機器" />
-          <button className="btn primary" disabled={!pick} onClick={() => { if (connectWithConfirm(data, unitId, pick, onApply)) setPick(''); }}>接続</button>
+          <button className="btn primary" disabled={!pick} onClick={() => { if (connect(data, unitId, pick, onApply)) setPick(''); }}>接続</button>
         </div>
-        <div className="note">同じ区分の相手は1台までです。たとえば、釣銭機につながっているセルフ外設機を別の釣銭機につなぐと、前の接続は外れます（つなぎ替え）。</div>
+        <div className="note">何台とでもつなげます。組み合わせを変えるときは「つなぎ替え…」で新しい相手を選ぶと、今の接続を外して付け替えます。</div>
       </div>
     </div>
   );
@@ -156,14 +157,14 @@ export function ConnectionsDialog({ data, onApply, onClose, onSelectPlace }: {
         <div className="dialog-head"><h2>接続の一覧（{data.connections.length}件）</h2><button className="btn ghost icon" aria-label="閉じる" onClick={onClose}>×</button></div>
         <div className="dialog-body">
           <div>
-            <div className="section-title">新しくつなぐ・つなぎ替える</div>
+            <div className="section-title">新しくつなぐ</div>
             <div className="bar">
               <UnitSelect data={data} value={a} onChange={(v) => { setA(v); setB(''); }} placeholder="機器を選ぶ（例：セルフ外設機）" ariaLabel="つなぐ機器1" />
               <LinkIcon size={18} />
               <UnitSelect data={data} value={b} onChange={setB} exclude={excludeB} placeholder="相手を選ぶ（例：釣銭機）" ariaLabel="つなぐ機器2" />
-              <button className="btn primary lg" disabled={!a || !b} onClick={() => { if (connectWithConfirm(data, a, b, onApply)) { setA(''); setB(''); } }}>接続</button>
+              <button className="btn primary lg" disabled={!a || !b} onClick={() => { if (connect(data, a, b, onApply)) { setA(''); setB(''); } }}>接続</button>
             </div>
-            <div className="note" style={{ marginTop: 6 }}>同じ区分の相手は1台までです。つながっている機器を選ぶと、前の接続を外してつなぎ替えます（確認が出ます）。</div>
+            <div className="note" style={{ marginTop: 6 }}>何台とでもつなげます（今の接続はそのまま残ります）。組み合わせを変えるときは、下の一覧で「外す」か、機器の詳細の「つなぎ替え…」を使ってください。</div>
           </div>
 
           <div>

@@ -189,32 +189,38 @@ describe('機器の接続', () => {
 
   it('つなぐと両方から接続先が見える', () => {
     const t = setup();
-    const d = ops.connectUnits(t.d(), t.s1, t.c1).data;
+    const d = ops.connectUnits(t.d(), t.s1, t.c1);
     expect(ops.connectionsOf(d, t.s1).map((x) => x.partnerId)).toEqual([t.c1]);
     expect(ops.connectionsOf(d, t.c1).map((x) => x.partnerId)).toEqual([t.s1]);
   });
 
-  it('付け替え：同じ区分の相手は1台まで（前の接続は外れる）', () => {
+  it('同じ区分の相手にも何台でもつなげる（前の接続は残る）', () => {
     const t = setup();
-    let d = ops.connectUnits(t.d(), t.s1, t.c1).data;
-    d = ops.connectUnits(d, t.s2, t.c2).data;
-    const r = ops.connectUnits(d, t.s1, t.c2); // セルフA を 釣Y へ
-    expect(r.removed).toHaveLength(2); // A-X と B-Y が外れる
-    expect(ops.connectionsOf(r.data, t.s1).map((x) => x.partnerId)).toEqual([t.c2]);
-    expect(ops.connectionsOf(r.data, t.c1)).toHaveLength(0);
-    expect(ops.connectionsOf(r.data, t.s2)).toHaveLength(0);
+    let d = ops.connectUnits(t.d(), t.c1, t.s1);
+    d = ops.connectUnits(d, t.c1, t.s2);
+    expect(ops.connectionsOf(d, t.c1).map((x) => x.partnerId).sort()).toEqual([t.s1, t.s2].sort());
+    expect(ops.connectUnits(d, t.s1, t.c1)).toBe(d); // 同じ2台は増えない
+  });
+
+  it('つなぎ替え：1回の操作で相手を変える', () => {
+    const t = setup();
+    const d = ops.connectUnits(t.d(), t.s1, t.c1);
+    const r = ops.reconnect(d, d.connections[0].id, t.s1, t.c2);
+    expect(ops.connectionsOf(r, t.s1).map((x) => x.partnerId)).toEqual([t.c2]);
+    expect(ops.connectionsOf(r, t.c1)).toHaveLength(0);
+    expect(r.connections).toHaveLength(1);
   });
 
   it('違う区分の相手なら複数つなげる', () => {
     const t = setup();
-    let d = ops.connectUnits(t.d(), t.s1, t.c1).data;
-    d = ops.connectUnits(d, t.s1, t.p1).data;
+    let d = ops.connectUnits(t.d(), t.s1, t.c1);
+    d = ops.connectUnits(d, t.s1, t.p1);
     expect(ops.connectionsOf(d, t.s1)).toHaveLength(2);
   });
 
   it('機器を削除すると接続も消える・切断できる', () => {
     const t = setup();
-    let d = ops.connectUnits(t.d(), t.s1, t.c1).data;
+    let d = ops.connectUnits(t.d(), t.s1, t.c1);
     const id = d.connections[0].id;
     expect(ops.disconnect(d, id).connections).toHaveLength(0);
     d = ops.removeUnit(d, t.c1);

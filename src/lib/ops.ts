@@ -189,25 +189,19 @@ export function connectionsOf(d: LayoutData, unitId: string): { conn: Connection
     .map((c) => ({ conn: c, partnerId: c.a === unitId ? c.b : c.a }));
 }
 
-/**
- * 接続する。1台につき「相手の区分ごとに1台」まで。
- * 例：セルフ外設機Aを釣銭機Xにつなぐと、Aが前につながっていた釣銭機と、Xが前につながっていたセルフ外設機との接続は外れる（付け替え）
- */
-export function connectUnits(d: LayoutData, a: string, b: string): { data: LayoutData; removed: Connection[] } {
-  if (a === b || !d.units.some((u) => u.id === a) || !d.units.some((u) => u.id === b)) return { data: d, removed: [] };
-  if (d.connections.some((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a))) return { data: d, removed: [] };
-  const catA = unitCat(d, a), catB = unitCat(d, b);
-  const clashes = (c: Connection) => {
-    for (const [me, otherCat] of [[a, catB], [b, catA]] as const) {
-      if (c.a !== me && c.b !== me) continue;
-      const partner = c.a === me ? c.b : c.a;
-      if (unitCat(d, partner) === otherCat) return true;
-    }
-    return false;
-  };
-  const removed = d.connections.filter(clashes);
-  const conn: Connection = { id: uid('k'), a, b, since: new Date().toISOString() };
-  return { data: { ...d, connections: [...d.connections.filter((c) => !clashes(c)), conn] }, removed };
+/** 接続する（何台とでもつなげる。同じ2台をもう一度つないでも増えない） */
+export function connectUnits(d: LayoutData, a: string, b: string): LayoutData {
+  if (a === b || !d.units.some((u) => u.id === a) || !d.units.some((u) => u.id === b)) return d;
+  if (d.connections.some((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a))) return d;
+  return { ...d, connections: [...d.connections, { id: uid('k'), a, b, since: new Date().toISOString() }] };
+}
+
+/** つなぎ替え：その接続を外して、unitId を newPartner につなぐ（1回の操作として） */
+export function reconnect(d: LayoutData, connId: string, unitId: string, newPartner: string): LayoutData {
+  const c = d.connections.find((x) => x.id === connId);
+  if (!c || (c.a !== unitId && c.b !== unitId)) return d;
+  const next = connectUnits({ ...d, connections: d.connections.filter((x) => x.id !== connId) }, unitId, newPartner);
+  return next.connections.length === d.connections.length - 1 ? d : next;
 }
 
 export const disconnect = (d: LayoutData, connId: string): LayoutData => ({ ...d, connections: d.connections.filter((c) => c.id !== connId) });
