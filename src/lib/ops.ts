@@ -1,6 +1,6 @@
 // ===== データ操作（すべて純粋関数：元のデータは変更せず、新しいデータを返す） =====
-import { RACK_LEVELS } from './constants';
-import type { BoxItem, Item, LayoutData, Model, Place, Unit, WallItem } from './types';
+import { DEFAULT_CATEGORIES, RACK_LEVELS } from './constants';
+import type { BoxItem, CategoryDef, Item, LayoutData, Model, Place, Unit, WallItem } from './types';
 import { isWall } from './types';
 
 export const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -178,6 +178,47 @@ export function photoIdsIn(datas: LayoutData[]): Set<string> {
   const s = new Set<string>();
   datas.forEach((d) => d.models.forEach((m) => m.photoIds.forEach((p) => s.add(p))));
   return s;
+}
+
+// ---------- 区分 ----------
+
+/** 古いデータ（区分を持っていない版）に、最初の区分を補う */
+export function normalizeData(d: LayoutData): LayoutData {
+  const cats = Array.isArray(d.categories) && d.categories.length ? d.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  return cats === d.categories ? d : { ...d, categories: cats };
+}
+
+export const categoryUseCount = (d: LayoutData, id: string) => d.models.filter((m) => m.cat === id).length;
+
+export function addCategory(d: LayoutData, c: Omit<CategoryDef, 'id'>): { data: LayoutData; category: CategoryDef } {
+  const category: CategoryDef = { ...c, id: uid('c') };
+  return { data: { ...d, categories: [...d.categories, category] }, category };
+}
+
+export function updateCategory(d: LayoutData, id: string, patch: Partial<Omit<CategoryDef, 'id'>>): LayoutData {
+  return { ...d, categories: d.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)) };
+}
+
+/** 並べ替え（dir: -1 で上へ、+1 で下へ） */
+export function moveCategory(d: LayoutData, id: string, dir: -1 | 1): LayoutData {
+  const i = d.categories.findIndex((c) => c.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= d.categories.length) return d;
+  const cats = [...d.categories];
+  [cats[i], cats[j]] = [cats[j], cats[i]];
+  return { ...d, categories: cats };
+}
+
+/** 削除。使っている機種は reassignTo の区分へ付け替える（最後の1つは消せない） */
+export function removeCategory(d: LayoutData, id: string, reassignTo: string | null): LayoutData {
+  if (d.categories.length <= 1) return d;
+  const used = categoryUseCount(d, id) > 0;
+  if (used && (!reassignTo || reassignTo === id || !d.categories.some((c) => c.id === reassignTo))) return d;
+  return {
+    ...d,
+    categories: d.categories.filter((c) => c.id !== id),
+    models: used ? d.models.map((m) => (m.cat === id ? { ...m, cat: reassignTo! } : m)) : d.models,
+  };
 }
 
 /** 読み込んだデータの最低限のチェック */

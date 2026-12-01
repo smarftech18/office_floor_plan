@@ -4,7 +4,9 @@ import { FloorPlan } from './components/FloorPlan';
 import { Header, SnapshotDialog } from './components/Header';
 import { ItemToolbar, Palette, RoomBar } from './components/EditTools';
 import { UnitDialog } from './components/UnitDialog';
-import { CATEGORIES, initialData } from './lib/constants';
+import { initialData } from './lib/constants';
+import { CategoryDialog } from './components/CategoryDialog';
+import { CategoryProvider, useCats } from './components/categories';
 import { exportToFile, importFromFile } from './lib/exportImport';
 import * as ops from './lib/ops';
 import { toSaved, useStore } from './lib/store';
@@ -12,7 +14,17 @@ import type { BoxItem, Category, LayoutData } from './lib/types';
 import { isWall } from './lib/types';
 
 export default function App() {
-  const { state, dispatch, apply, ready, saveError } = useStore();
+  const store = useStore();
+  return (
+    <CategoryProvider categories={store.state.data.categories}>
+      <AppBody store={store} />
+    </CategoryProvider>
+  );
+}
+
+function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
+  const cats = useCats();
+  const { state, dispatch, apply, ready, saveError } = store;
   const data = state.data;
   const [editing, setEditing] = useState(false);
   const [selId, setSelId] = useState<string | null>(null);
@@ -22,6 +34,9 @@ export default function App() {
   const [form, setForm] = useState<(PlaceFormState & { n: number }) | null>(null);
   const [openUnit, setOpenUnit] = useState<string | null>(null);
   const [showSnaps, setShowSnaps] = useState(false);
+  const [showCats, setShowCats] = useState(false);
+  const [focusName, setFocusName] = useState(0); // 名前欄にフォーカスする合図
+  const [renameToken, setRenameToken] = useState(0); // 右パネルの名前変更を開く合図
 
   const sel = data.items.find((i) => i.id === selId);
   const onApply = useCallback((d: LayoutData, text: string) => apply(d, text), [apply]);
@@ -46,7 +61,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('input, textarea, select, [role="dialog"]') || openUnit || showSnaps) return;
+      if (t.closest('input, textarea, select, [role="dialog"]') || openUnit || showSnaps || showCats) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); dispatch({ type: e.shiftKey ? 'redo' : 'undo' }); return; }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); dispatch({ type: 'redo' }); return; }
@@ -63,7 +78,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [data, sel, editing, openUnit, showSnaps, apply, dispatch]);
+  }, [data, sel, editing, openUnit, showSnaps, showCats, apply, dispatch]);
 
   const doExport = () => exportToFile(toSaved(state)).catch((e) => window.alert('書き出しに失敗しました: ' + String(e)));
   const doImport = async (f: File) => {
@@ -89,33 +104,35 @@ export default function App() {
         editing={editing} setEditing={(v) => { setEditing(v); }} query={query} setQuery={setQuery}
         canUndo={state.past.length > 0} canRedo={state.future.length > 0}
         onUndo={() => dispatch({ type: 'undo' })} onRedo={() => dispatch({ type: 'redo' })}
-        onNewDevice={openNew} onExport={doExport} onImport={doImport} onSnapshots={() => setShowSnaps(true)} onReset={doReset} saveError={saveError}
+        onNewDevice={openNew} onExport={doExport} onImport={doImport} onSnapshots={() => setShowSnaps(true)} onCategories={() => setShowCats(true)} onReset={doReset} saveError={saveError}
       />
       <div className="filterbar">
         <span className="small muted">区分で絞り込み</span>
         <button className={'pill' + (filterCat === null ? ' on' : '')} onClick={() => setFilterCat(null)}>すべて <span className="mono small">{data.units.length}</span></button>
-        {CATEGORIES.map((c) => (
-          <button key={c.key} className={'pill' + (filterCat === c.key ? ' on' : '')} onClick={() => setFilterCat(filterCat === c.key ? null : c.key)}>
-            <span className="sw" style={{ background: c.solid }} />{c.label} <span className="mono small">{counts[c.key] ?? 0}</span>
+        {cats.list.map((c) => (
+          <button key={c.id} className={'pill' + (filterCat === c.id ? ' on' : '')} onClick={() => setFilterCat(filterCat === c.id ? null : c.id)}>
+            <span className="sw" style={{ background: c.solid }} />{c.label} <span className="mono small">{counts[c.id] ?? 0}</span>
           </button>
         ))}
+        <button className="btn" style={{ height: 34 }} onClick={() => setShowCats(true)}>区分を編集</button>
       </div>
       <main className="main">
-        {editing && <Palette data={data} onApply={onApply} onSelect={setSelId} onNewDevice={openNew} />}
+        {editing && <Palette data={data} onApply={onApply} onSelect={(id) => { setSelId(id); setFocusName(Date.now()); }} onNewDevice={openNew} />}
         <section className="card plan-card">
           <RoomBar data={data} editable={editing} zoom={zoom} setZoom={setZoom} onApply={onApply} />
-          {editing && <ItemToolbar data={data} item={sel} onApply={onApply} onSelect={setSelId} />}
+          {editing && <ItemToolbar data={data} item={sel} onApply={onApply} onSelect={setSelId} focusName={focusName} />}
           <div className="plan-scroll">
             <FloorPlan
               data={data} editable={editing} selId={selId} onSelect={setSelId} hitIds={hitIds} filterCat={filterCat} zoom={zoom}
+              onRename={(id) => { setSelId(id); if (editing) setFocusName(Date.now()); else setRenameToken(Date.now()); }}
               onPreview={(d) => dispatch({ type: 'preview', data: d })}
               onCommit={(d, text, before) => dispatch({ type: 'apply', data: d, text, before })}
             />
           </div>
           <div className="legend">
-            {CATEGORIES.map((c) => (
-              <span key={c.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span className="chip" style={{ background: c.bg, color: c.fg }}>{c.initial}</span>{c.label}
+            {cats.list.map((c) => (
+              <span key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span className="chip ini" style={{ background: c.solid, color: c.onSolid }}>{c.initial}</span>{c.label}
               </span>
             ))}
             <span>ラックにマウスを乗せると中身を全部表示／クリックで右に一覧</span>
@@ -125,13 +142,14 @@ export default function App() {
           {form && <PlaceForm key={form.n} data={data} init={form} onApply={onApply} onClose={() => setForm(null)} />}
           {query.trim() && <SearchResults data={data} query={query} onSelectPlace={setSelId} onOpenUnit={setOpenUnit} />}
           {sel && ops.levelsOf(sel) > 0 && (
-            <ContainerPanel data={data} item={sel as BoxItem} onApply={onApply} onOpenUnit={setOpenUnit} onAddAt={(loc) => openForm(loc, 'pick')} />
+            <ContainerPanel data={data} item={sel as BoxItem} onApply={onApply} onOpenUnit={setOpenUnit} onAddAt={(loc) => openForm(loc, 'pick')} renameToken={renameToken} />
           )}
           <TrayPanel data={data} onApply={onApply} onOpenUnit={setOpenUnit} />
           <HistoryPanel log={state.log} />
         </aside>
       </main>
       {openUnit && <UnitDialog data={data} unitId={openUnit} onApply={onApply} onClose={() => setOpenUnit(null)} onSelectPlace={setSelId} />}
+      {showCats && <CategoryDialog data={data} onApply={onApply} onClose={() => setShowCats(false)} />}
       {showSnaps && (
         <SnapshotDialog
           snapshots={state.snapshots}

@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { CAT, STATUS } from '../lib/constants';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { STATUS } from '../lib/constants';
 import { usePhotoUrl } from '../lib/photos';
 import type { Category, Model, UnitStatus } from '../lib/types';
+import { useCats } from './categories';
 
 export function CatTag({ cat, children }: { cat: Category; children: ReactNode }) {
-  const c = CAT[cat];
+  const c = useCats().get(cat);
   return <span className="tagchip" style={{ background: c.bg, color: c.fg }} title={typeof children === 'string' ? children : undefined}>{children}</span>;
 }
 
@@ -31,14 +32,20 @@ export function Thumb({ model }: { model: Model | undefined }) {
  * 数値・文字の入力欄。入力中は反映せず、Enter かフォーカスが外れたときに確定する
  * （入力途中の値で部屋が縮んだりしないように）
  */
-export function CommitInput({ value, onCommit, type = 'text', className = 'input', ariaLabel, step, min, width }: {
+export function CommitInput({ value, onCommit, type = 'text', className = 'input', ariaLabel, step, min, width, focusToken, id, onFinish }: {
   value: string; onCommit: (v: string) => void; type?: 'text' | 'number'; className?: string; ariaLabel?: string; step?: number; min?: number; width?: number;
+  focusToken?: number; // 値が変わるたびにフォーカスして全選択する
+  id?: string;
+  onFinish?: () => void; // 確定・取り消しのあと（変更がなくても）呼ぶ
 }) {
   const [draft, setDraft] = useState(value);
+  const ref = useRef<HTMLInputElement>(null);
   useEffect(() => setDraft(value), [value]);
-  const commit = () => { if (draft !== value) onCommit(draft); };
+  useEffect(() => { if (focusToken) { ref.current?.focus(); ref.current?.select(); } }, [focusToken]);
+  const commit = () => { if (draft !== value) onCommit(draft); onFinish?.(); };
   return (
     <input
+      ref={ref} id={id}
       className={className} type={type} value={draft} step={step} min={min} aria-label={ariaLabel} style={width ? { width } : undefined}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}

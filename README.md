@@ -37,8 +37,14 @@ npm test           # データ操作のテスト
 - ラック・机/台・柱の追加、ドラッグで移動、四隅の■でサイズ変更（50cm単位）
 - 入口・窓の追加。壁に沿って移動、別の壁へも移せる
 - 名前・幅・奥行の数値入力、90°回転、複製、削除（中の機器は仮置きへ）
+- 名前の変更：追加した直後は名前欄が選ばれた状態になるので、そのまま入力してEnter。あとから変えるときは、ラックをダブルクリック（通常モードでは右パネルの「✎ 名前を変更」）
 - 部屋の幅・奥行の変更（はみ出したものは内側へ寄せる）
 - キーボード：Delete 削除 / R 回転 / Esc 選択解除
+
+**区分の編集（絞り込み欄の「区分を編集」／「データ ▾」→「区分の編集」）**
+- 区分（POS・釣銭機など）の追加、名前・頭文字・色の変更、並べ替え、削除
+- 色はベース色を1つ選ぶだけ。ラベルの背景色と文字色は、読みやすい組み合わせ（コントラスト4.5以上）を自動で作る
+- 使われている区分を削除するときは、付け替え先の区分を選ぶ
 
 **元に戻す・履歴・バックアップ**
 - 元に戻す（Ctrl+Z）・やり直す（Ctrl+Y）
@@ -65,6 +71,8 @@ src/
     UnitDialog.tsx       機器の詳細（写真・機種情報・この1台の状態）
     EditTools.tsx        配置編集用（左のメニュー・部屋のサイズ・選択中のもののツールバー）
     Header.tsx           ヘッダー・データメニュー・版の保存/復元
+    CategoryDialog.tsx   区分の編集画面
+    categories.tsx       区分を各画面に配る仕組み（色の計算済み）
     ui.tsx               小さな共通部品
   lib/
     types.ts             データの型
@@ -75,6 +83,7 @@ src/
     db.ts                IndexedDB
     photos.ts            写真の縮小・表示
     exportImport.ts      ファイルの書き出し・読み込み
+    colors.ts            区分の色（ラベル色の自動計算・コントラスト）
     ops.test.ts          テスト
 ```
 
@@ -83,6 +92,7 @@ src/
 ```ts
 LayoutData {
   room:   { cols, rows }                                    // 1マス = 50cm
+  categories: { id, label, initial, color }[]               // 区分（色はベース色。ラベル色は自動計算）
   items:  BoxItem  { id, kind: rack|desk|pillar, name, x, y, w, h }
         | WallItem { id, kind: door|window, name, wall: top|bottom|left|right, pos, len }
   models: { id, name, short, cat, modelNo, maker, memo, photoIds[] }   // 機種（写真・型番は機種に1回）
@@ -90,5 +100,5 @@ LayoutData {
 }
 ```
 
-区分を増やしたいときは `src/lib/types.ts` の `Category` と `src/lib/constants.ts` の `CATEGORIES` に追加してください。
-最初の間取りは `constants.ts` の `initialData()` です。
+区分は画面から編集できます（データの `categories` に保存）。最初に用意される区分は `src/lib/constants.ts` の `DEFAULT_CATEGORIES`、最初の間取りは `initialData()` です。
+区分を持たない古いデータや書き出しファイルを読み込んだときは、最初の区分が自動で補われます。

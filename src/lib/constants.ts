@@ -1,18 +1,18 @@
-import type { Category, LayoutData, UnitStatus, WallSide } from './types';
+import type { CategoryDef, LayoutData, UnitStatus, WallSide } from './types';
 
 /** 1マスの長さ（m） */
 export const CELL_M = 0.5;
 export const toM = (cells: number) => (cells * CELL_M).toFixed(1);
 export const toCells = (m: number) => Math.round(m / CELL_M);
 
-export const CATEGORIES: { key: Category; label: string; initial: string; bg: string; fg: string; solid: string }[] = [
-  { key: 'pos', label: 'POS', initial: 'P', bg: '#DCE7FD', fg: '#1E40AF', solid: '#2563EB' },
-  { key: 'chg', label: '釣銭機', initial: '釣', bg: '#FBE3C4', fg: '#7C2D12', solid: '#D97706' },
-  { key: 'self', label: 'セルフ外設機', initial: 'セ', bg: '#CDEEE1', fg: '#065F46', solid: '#059669' },
-  { key: 'full', label: 'フル外設機', initial: 'フ', bg: '#E6DBFC', fg: '#5B21B6', solid: '#7C3AED' },
-  { key: 'other', label: 'その他', initial: '他', bg: '#E4E7E2', fg: '#3D4643', solid: '#6B7672' },
+/** 最初から用意している区分（あとから画面で追加・変更できる） */
+export const DEFAULT_CATEGORIES: CategoryDef[] = [
+  { id: 'pos', label: 'POS', initial: 'P', color: '#2563EB' },
+  { id: 'chg', label: '釣銭機', initial: '釣', color: '#D97706' },
+  { id: 'self', label: 'セルフ外設機', initial: 'セ', color: '#059669' },
+  { id: 'full', label: 'フル外設機', initial: 'フ', color: '#7C3AED' },
+  { id: 'other', label: 'その他', initial: '他', color: '#6B7672' },
 ];
-export const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.key, c])) as Record<Category, (typeof CATEGORIES)[number]>;
 
 export const STATUSES: { key: UnitStatus; label: string; color: string }[] = [
   { key: 'ok', label: '使用可', color: '#3D4643' },
@@ -32,6 +32,7 @@ export function initialData(): LayoutData {
     ({ id, kind: 'rack' as const, name: 'ラック' + id, x, y, w, h });
   return {
     room: { cols: 40, rows: 40 },
+    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     items: [
       R('A', 0, 0, 7, 3), R('U', 11, 0, 7, 4), R('T', 18, 0, 8, 4), R('S', 26, 0, 6, 4), R('B', 32, 0, 8, 4),
       R('W', 36, 4, 4, 9), R('X', 36, 13, 4, 7), R('R', 36, 20, 4, 7), R('E', 36, 27, 4, 8),

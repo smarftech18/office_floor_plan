@@ -70,10 +70,11 @@ export function RoomBar({ data, editable, zoom, setZoom, onApply }: {
 }
 
 /** 選択中のもの（名前・サイズ・回転・複製・削除） */
-export function ItemToolbar({ data, item, onApply, onSelect }: { data: LayoutData; item: Item | undefined; onApply: Apply; onSelect: (id: string | null) => void }) {
+export function ItemToolbar({ data, item, onApply, onSelect, focusName }: { data: LayoutData; item: Item | undefined; onApply: Apply; onSelect: (id: string | null) => void; focusName?: number }) {
   if (!item) {
-    return <div className="bar" style={{ minHeight: 36 }}><span className="small muted">クリックで選択、ドラッグで移動、四隅の■でサイズ変更（50cm単位）。入口・窓は壁に沿って動き、別の壁にも移せます。</span></div>;
+    return <div className="bar" style={{ minHeight: 36 }}><span className="small muted">クリックで選択、ドラッグで移動、四隅の■でサイズ変更（50cm単位）。ダブルクリックで名前を変更。入口・窓は壁に沿って動き、別の壁にも移せます。</span></div>;
   }
+  const dupName = data.items.some((i) => i.id !== item.id && i.name === item.name);
   const rename = (v: string) => { const n = v.trim(); if (n && n !== item.name) onApply(ops.updateItem(data, item.id, { name: n }), `${item.name} を「${n}」に名前変更`); };
   const del = () => {
     const r = ops.removeItem(data, item.id);
@@ -86,7 +87,8 @@ export function ItemToolbar({ data, item, onApply, onSelect }: { data: LayoutDat
   };
   return (
     <div className="bar" style={{ minHeight: 36 }}>
-      <label className="inline-field">名前<CommitInput key={item.id + 'n'} value={item.name} onCommit={rename} width={130} /></label>
+      <label className="inline-field">名前<CommitInput key={item.id + 'n'} value={item.name} onCommit={rename} width={130} focusToken={focusName} /></label>
+      {dupName && <span className="small" style={{ color: '#92400E' }}>同じ名前がほかにもあります</span>}
       {isWall(item) ? (
         <>
           <label className="inline-field">幅<CommitInput key={item.id + 'l'} className="input mono num" type="number" step={CELL_M} min={0.5} value={toM(item.len)}

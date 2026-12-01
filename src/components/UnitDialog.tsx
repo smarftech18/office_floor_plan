@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { CATEGORIES, STATUSES } from '../lib/constants';
+import { STATUSES } from '../lib/constants';
 import * as ops from '../lib/ops';
 import { importPhoto, usePhotoUrl } from '../lib/photos';
 import type { Category, LayoutData, Model, Unit, UnitStatus } from '../lib/types';
 import { CameraIcon, StatusLabel } from './ui';
+import { useCats } from './categories';
 
 /** 機器の詳細（機種の情報・写真・この1台の状態） */
 export function UnitDialog({ data, unitId, onApply, onClose, onSelectPlace }: {
@@ -17,6 +18,7 @@ export function UnitDialog({ data, unitId, onApply, onClose, onSelectPlace }: {
   const [over, setOver] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
+  const cats = useCats();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (zoomPhoto) setZoomPhoto(null); else onClose(); } };
@@ -90,7 +92,8 @@ export function UnitDialog({ data, unitId, onApply, onClose, onSelectPlace }: {
               <label className="field">機器名<input className="input" value={m.name} onChange={(e) => setMF('name', e.target.value)} /></label>
               <label className="field">区分
                 <select className="select" value={m.cat} onChange={(e) => setMF('cat', e.target.value as Category)}>
-                  {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                  {cats.list.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  {!cats.list.some((c) => c.id === m.cat) && <option value={m.cat}>未分類</option>}
                 </select>
               </label>
               <label className="field">図での略称<input className="input" value={m.short} placeholder={ops.autoShort(m.name)} onChange={(e) => setMF('short', e.target.value)} /></label>

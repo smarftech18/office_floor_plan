@@ -1,9 +1,18 @@
 // ===== データの型 =====
 // 座標・サイズはすべて「マス」単位（1マス = 50cm）
 
-export type Category = 'pos' | 'chg' | 'self' | 'full' | 'other';
+/** 区分のID（例: 'pos'）。区分そのものは LayoutData.categories に持つ */
+export type Category = string;
 export type WallSide = 'top' | 'bottom' | 'left' | 'right';
 export type UnitStatus = 'ok' | 'testing' | 'broken' | 'lent';
+
+/** 区分（POS・釣銭機など）。色はベース色1つから自動で作る */
+export interface CategoryDef {
+  id: string;
+  label: string; // 表示名（例: 釣銭機）
+  initial: string; // 狭いときの頭文字（1〜2文字）
+  color: string; // ベース色 #RRGGBB
+}
 
 /** 部屋 */
 export interface Room {
@@ -65,6 +74,7 @@ export interface Unit {
 /** 保存・書き出しの対象になるデータ本体 */
 export interface LayoutData {
   room: Room;
+  categories: CategoryDef[];
   items: Item[];
   models: Model[];
   units: Unit[];

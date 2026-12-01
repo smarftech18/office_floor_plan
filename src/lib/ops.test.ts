@@ -125,3 +125,51 @@ describe('元に戻す・版', () => {
     expect(s.data.items.some((i) => i.id === 'A')).toBe(true);
   });
 });
+
+import { contrast, deriveColors, PRESET_COLORS } from './colors';
+
+describe('区分', () => {
+  const withModel = (cat: string) => ops.addModel(base(), { name: 'X', short: 'X', cat, modelNo: '', maker: '', memo: '', photoIds: [] }).data;
+
+  it('追加・名前と色の変更・並べ替え', () => {
+    let d = base();
+    const r = ops.addCategory(d, { label: 'プリンタ', initial: 'プ', color: '#DB2777' });
+    d = ops.updateCategory(r.data, r.category.id, { label: 'レシートプリンタ', color: '#0891B2' });
+    const c = d.categories[d.categories.length - 1];
+    expect([c.label, c.color]).toEqual(['レシートプリンタ', '#0891B2']);
+    d = ops.moveCategory(d, c.id, -1);
+    expect(d.categories[d.categories.length - 2].id).toBe(c.id);
+  });
+
+  it('使われている区分は付け替え先がないと削除できない', () => {
+    const d = withModel('chg');
+    expect(ops.removeCategory(d, 'chg', null)).toBe(d);
+    const d2 = ops.removeCategory(d, 'chg', 'other');
+    expect(d2.categories.some((c) => c.id === 'chg')).toBe(false);
+    expect(d2.models[0].cat).toBe('other');
+  });
+
+  it('使われていない区分はそのまま削除できる・最後の1つは消せない', () => {
+    let d = base();
+    d = ops.removeCategory(d, 'full', null);
+    expect(d.categories).toHaveLength(4);
+    d = { ...d, categories: [d.categories[0]] };
+    expect(ops.removeCategory(d, d.categories[0].id, null)).toBe(d);
+  });
+
+  it('区分を持たない古いデータには最初の区分を補う', () => {
+    const old = { ...base(), categories: undefined } as unknown as ReturnType<typeof base>;
+    expect(ops.normalizeData(old).categories.map((c) => c.id)).toEqual(['pos', 'chg', 'self', 'full', 'other']);
+    let s: StoreState = { data: base(), past: [], future: [], log: [], snapshots: [] };
+    s = reducer(s, { type: 'load', saved: { version: 1, data: old, log: [], snapshots: [] } });
+    expect(s.data.categories).toHaveLength(5);
+  });
+
+  it('どの色でもラベル文字が読みやすい（コントラスト4.5以上）', () => {
+    for (const c of [...PRESET_COLORS, '#FFFF00', '#000000', '#FFFFFF', '#88CCFF']) {
+      const col = deriveColors(c);
+      expect(contrast(col.fg, col.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(col.onSolid, col.solid)).toBeGreaterThanOrEqual(1.9);
+    }
+  });
+});

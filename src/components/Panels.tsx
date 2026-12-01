@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
-import { CATEGORIES, RACK_LEVELS } from '../lib/constants';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { RACK_LEVELS } from '../lib/constants';
 import * as ops from '../lib/ops';
 import { importPhoto } from '../lib/photos';
 import type { BoxItem, Category, LayoutData, LogEntry, Model, Unit } from '../lib/types';
-import { CameraIcon, CatTag, StatusLabel, Thumb, fmtTime } from './ui';
+import { CameraIcon, CatTag, CommitInput, StatusLabel, Thumb, fmtTime } from './ui';
+import { useCats } from './categories';
 
 type Apply = (d: LayoutData, text: string) => void;
 
@@ -37,16 +38,33 @@ function UnitRow({ data, unit, model, onApply, onOpen, showPlace }: {
 // ---------------------------------------------------------------
 
 /** 選択中のラック・机の中身 */
-export function ContainerPanel({ data, item, onApply, onOpenUnit, onAddAt }: {
-  data: LayoutData; item: BoxItem; onApply: Apply; onOpenUnit: (id: string) => void; onAddAt: (placeKey: string) => void;
+export function ContainerPanel({ data, item, onApply, onOpenUnit, onAddAt, renameToken }: {
+  data: LayoutData; item: BoxItem; onApply: Apply; onOpenUnit: (id: string) => void; onAddAt: (placeKey: string) => void; renameToken?: number;
 }) {
   const L = ops.levelsOf(item);
   const models = modelMap(data);
   const total = ops.unitsAt(data, item.id).length;
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => setRenaming(false), [item.id]);
+  const handled = useRef(renameToken); // 表示した時点の合図は無視する
+  useEffect(() => { if (renameToken && renameToken !== handled.current) { handled.current = renameToken; setRenaming(true); } }, [renameToken]);
   return (
     <section className="card strong">
-      <div className="card-head">
-        <h2>{item.name} の中身</h2>
+      <div className="card-head" style={{ alignItems: 'center' }}>
+        {renaming ? (
+          <span className="rename">
+            <CommitInput value={item.name} ariaLabel="名前" focusToken={1} onCommit={(v) => {
+              const n = v.trim();
+              if (n && n !== item.name) onApply(ops.updateItem(data, item.id, { name: n }), `${item.name} を「${n}」に名前変更`);
+            }} onFinish={() => setRenaming(false)} />
+            <span className="small muted">Enterで確定</span>
+          </span>
+        ) : (
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {item.name} の中身
+            <button className="btn ghost" style={{ height: 28, padding: '0 6px', fontSize: 12, fontWeight: 400 }} onClick={() => setRenaming(true)} aria-label={`${item.name} の名前を変更`}>✎ 名前を変更</button>
+          </h2>
+        )}
         <span className="small muted">{total}台</span>
       </div>
       <div className="stack" style={{ gap: 8 }}>
@@ -83,7 +101,8 @@ export function PlaceForm({ data, init, onApply, onClose }: {
   const [loc, setLoc] = useState(init.loc);
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
-  const [cat, setCat] = useState<Category>('pos');
+  const cats = useCats();
+  const [cat, setCat] = useState<Category>(cats.list[0]?.id ?? '');
   const [short, setShort] = useState('');
   const [modelNo, setModelNo] = useState('');
   const [maker, setMaker] = useState('');
@@ -174,7 +193,7 @@ export function PlaceForm({ data, init, onApply, onClose }: {
           <div className="grid2">
             <label className="field">区分
               <select className="select" value={cat} onChange={(e) => setCat(e.target.value as Category)}>
-                {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                {cats.list.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             </label>
             <label className="field">図での略称

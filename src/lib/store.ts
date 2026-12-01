@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { initialData } from './constants';
 import { loadState, saveState } from './db';
-import { uid } from './ops';
+import { normalizeData, uid } from './ops';
 import type { LayoutData, LogEntry, SavedState, Snapshot } from './types';
 
 const MAX_UNDO = 100;
@@ -48,7 +48,7 @@ export function reducer(s: StoreState, a: Action): StoreState {
       return { ...s, data: next, past: [...s.past, s.data], future: rest, log: [entry('やり直した'), ...s.log].slice(0, MAX_LOG) };
     }
     case 'load':
-      return { data: a.saved.data, past: [], future: [], log: a.saved.log ?? [], snapshots: a.saved.snapshots ?? [] };
+      return { data: normalizeData(a.saved.data), past: [], future: [], log: a.saved.log ?? [], snapshots: a.saved.snapshots ?? [] };
     case 'snapshotSave': {
       const snap: Snapshot = { id: uid('s'), name: a.name, at: new Date().toISOString(), data: s.data };
       return { ...s, snapshots: [snap, ...s.snapshots], log: [entry(`版「${a.name}」を保存`), ...s.log].slice(0, MAX_LOG) };
@@ -56,7 +56,7 @@ export function reducer(s: StoreState, a: Action): StoreState {
     case 'snapshotRestore': {
       const snap = s.snapshots.find((x) => x.id === a.id);
       if (!snap) return s;
-      return { ...s, data: snap.data, past: [...s.past, s.data].slice(-MAX_UNDO), future: [], log: [entry(`版「${snap.name}」に戻した`), ...s.log].slice(0, MAX_LOG) };
+      return { ...s, data: normalizeData(snap.data), past: [...s.past, s.data].slice(-MAX_UNDO), future: [], log: [entry(`版「${snap.name}」に戻した`), ...s.log].slice(0, MAX_LOG) };
     }
     case 'snapshotDelete':
       return { ...s, snapshots: s.snapshots.filter((x) => x.id !== a.id) };

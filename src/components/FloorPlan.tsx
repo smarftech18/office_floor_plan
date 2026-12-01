@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
-import { CAT, RACK_KEYS, RACK_LEVELS, WALL_JP, toM } from '../lib/constants';
+import { RACK_KEYS, RACK_LEVELS, WALL_JP, toM } from '../lib/constants';
 import { CHIP_H, fitShelf } from '../lib/fit';
 import { clamp, levelsOf } from '../lib/ops';
 import type { BoxItem, Category, Item, LayoutData, Model, Unit, WallItem, WallSide } from '../lib/types';
 import { isWall } from '../lib/types';
 import { CatTag } from './ui';
+import { useCats } from './categories';
 
 type Mode = 'move' | 'nw' | 'ne' | 'sw' | 'se';
 interface Drag { id: string; mode: Mode; sx: number; sy: number; orig: Item; before: LayoutData; moved: boolean }
@@ -19,11 +20,12 @@ export interface FloorPlanProps {
   zoom: number;
   onPreview: (d: LayoutData) => void;
   onCommit: (d: LayoutData, text: string, before: LayoutData) => void;
+  onRename: (id: string) => void; // ダブルクリックで名前の変更へ
 }
 
 type UnitWithModel = { unit: Unit; model: Model };
 
-export function FloorPlan({ data, editable, selId, onSelect, hitIds, filterCat, zoom, onPreview, onCommit }: FloorPlanProps) {
+export function FloorPlan({ data, editable, selId, onSelect, hitIds, filterCat, zoom, onPreview, onCommit, onRename }: FloorPlanProps) {
   const { cols: C, rows: R } = data.room;
   const planRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -143,7 +145,7 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, filterCat, 
       onPointerCancel={onUp}
       onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } onSelect(null); }}
     >
-      {walls.map((w) => <WallView key={w.id} it={w} C={C} R={R} sel={w.id === selId} onDown={startDrag(w, 'move')} />)}
+      {walls.map((w) => <WallView key={w.id} it={w} C={C} R={R} sel={w.id === selId} onDown={startDrag(w, 'move')} onDouble={() => onRename(w.id)} />)}
       {boxes.map((it) => {
         const levels = byPlace.get(it.id);
         const total = levels ? levels.reduce((a, l) => a + l.length, 0) : 0;
@@ -156,6 +158,7 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, filterCat, 
             className={`box ${it.kind}${sel ? ' sel' : ''}${dim ? ' dim' : ''}${hit && !sel ? ' hit' : ''}`}
             style={{ left: pct(it.x, C), top: pct(it.y, R), width: pct(it.w, C), height: pct(it.h, R) }}
             onPointerDown={startDrag(it, 'move')}
+            onDoubleClick={(e) => { e.stopPropagation(); onRename(it.id); }}
             onClick={(e) => { e.stopPropagation(); if (suppressClick.current) suppressClick.current = false; }}
             onPointerEnter={() => { if (!drag.current && levels) setHover(it.id); }}
             onPointerLeave={() => setHover((h) => (h === it.id ? null : h))}
@@ -183,6 +186,7 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, filterCat, 
 }
 
 function BoxContents({ it, levels, cell, filterCat }: { it: BoxItem; levels: UnitWithModel[][]; cell: number; filterCat: Category | null }) {
+  const cats = useCats();
   const L = levels.length;
   const usableH = it.h * cell - 7 - 16;
   const shelfH = Math.max(CHIP_H, usableH / L - 1);
@@ -192,7 +196,7 @@ function BoxContents({ it, levels, cell, filterCat }: { it: BoxItem; levels: Uni
     return (
       <div className="dots">
         {levels.flat().map(({ unit, model }) => (
-          <span key={unit.id} className="dot" title={model.name} style={{ background: CAT[model.cat].solid, opacity: filterCat && filterCat !== model.cat ? 0.2 : 1 }} />
+          <span key={unit.id} className="dot" title={model.name} style={{ background: cats.get(model.cat).solid, opacity: filterCat && filterCat !== model.cat ? 0.2 : 1 }} />
         ))}
       </div>
     );
@@ -208,11 +212,11 @@ function BoxContents({ it, levels, cell, filterCat }: { it: BoxItem; levels: Uni
             <span className="k">{L === 3 ? RACK_KEYS[i] : '・'}</span>
             <div className="chips">
               {f.shown.map(({ unit, model }) => {
-                const c = CAT[model.cat];
+                const c = cats.get(model.cat);
                 const faded = filterCat && filterCat !== model.cat ? ' faded' : '';
                 return f.mode === 'text'
                   ? <span key={unit.id} className={'chip' + faded} title={model.name} style={{ background: c.bg, color: c.fg }}>{model.short}</span>
-                  : <span key={unit.id} className={'chip ini' + faded} title={model.name} style={{ background: c.solid }}>{c.initial}</span>;
+                  : <span key={unit.id} className={'chip ini' + faded} title={model.name} style={{ background: c.solid, color: c.onSolid }}>{c.initial}</span>;
               })}
               {f.more > 0 && <span className="chip more">+{f.more}</span>}
               {xs.length === 0 && <span className="chip empty">空き</span>}
@@ -224,7 +228,7 @@ function BoxContents({ it, levels, cell, filterCat }: { it: BoxItem; levels: Uni
   );
 }
 
-function WallView({ it, C, R, sel, onDown }: { it: WallItem; C: number; R: number; sel: boolean; onDown: (e: RPointerEvent) => void }) {
+function WallView({ it, C, R, sel, onDown, onDouble }: { it: WallItem; C: number; R: number; sel: boolean; onDown: (e: RPointerEvent) => void; onDouble: () => void }) {
   const horiz = it.wall === 'top' || it.wall === 'bottom';
   const edge = horiz ? C : R;
   const a = `${(it.pos / edge) * 100}%`, l = `${(it.len / edge) * 100}%`;
@@ -242,7 +246,7 @@ function WallView({ it, C, R, sel, onDown }: { it: WallItem; C: number; R: numbe
     right: { right: 24, top: '50%', transform: 'translateY(-50%)' },
   }[it.wall];
   return (
-    <div className={'wallitem' + (sel ? ' sel' : '')} style={box} onPointerDown={onDown} onClick={(e) => e.stopPropagation()} aria-label={it.name}>
+    <div className={'wallitem' + (sel ? ' sel' : '')} style={box} onPointerDown={onDown} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); onDouble(); }} aria-label={it.name}>
       <span className="bar-line" style={bar} />
       <span className="tag" style={tag}>{it.name}</span>
     </div>
