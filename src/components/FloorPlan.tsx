@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
 import { RACK_KEYS, RACK_LEVELS, WALL_JP, toM } from '../lib/constants';
 import { CHIP_H, fitShelf } from '../lib/fit';
-import { clamp, levelsOf } from '../lib/ops';
+import { clamp, connectionsOf, levelsOf, unitLabel } from '../lib/ops';
 import type { BoxItem, Category, Item, LayoutData, Model, Unit, WallItem, WallSide } from '../lib/types';
 import { isWall } from '../lib/types';
 import { CatTag } from './ui';
@@ -16,6 +16,7 @@ export interface FloorPlanProps {
   selId: string | null;
   onSelect: (id: string | null) => void;
   hitIds: Set<string> | null; // 検索に当たった置き場所（null=検索していない）
+  linkedIds: Set<string>; // 選択中の置き場所の機器と接続している機器がある置き場所
   filterCat: Category | null;
   zoom: number;
   onPreview: (d: LayoutData) => void;
@@ -25,7 +26,7 @@ export interface FloorPlanProps {
 
 type UnitWithModel = { unit: Unit; model: Model };
 
-export function FloorPlan({ data, editable, selId, onSelect, hitIds, filterCat, zoom, onPreview, onCommit, onRename }: FloorPlanProps) {
+export function FloorPlan({ data, editable, selId, onSelect, hitIds, linkedIds, filterCat, zoom, onPreview, onCommit, onRename }: FloorPlanProps) {
   const { cols: C, rows: R } = data.room;
   const planRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -152,10 +153,11 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, filterCat, 
         const sel = it.id === selId;
         const dim = hitIds !== null && !hitIds.has(it.id);
         const hit = hitIds !== null && hitIds.has(it.id);
+        const linked = linkedIds.has(it.id) && !sel;
         return (
           <div
             key={it.id}
-            className={`box ${it.kind}${sel ? ' sel' : ''}${dim ? ' dim' : ''}${hit && !sel ? ' hit' : ''}`}
+            className={`box ${it.kind}${sel ? ' sel' : ''}${dim ? ' dim' : ''}${hit && !sel ? ' hit' : ''}${linked ? ' linked' : ''}`}
             style={{ left: pct(it.x, C), top: pct(it.y, R), width: pct(it.w, C), height: pct(it.h, R) }}
             onPointerDown={startDrag(it, 'move')}
             onDoubleClick={(e) => { e.stopPropagation(); onRename(it.id); }}
@@ -180,7 +182,7 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, filterCat, 
           </div>
         );
       })}
-      {hv && byPlace.get(hv.id) && <Popover it={hv as BoxItem} levels={byPlace.get(hv.id)!} C={C} R={R} />}
+      {hv && byPlace.get(hv.id) && <Popover data={data} it={hv as BoxItem} levels={byPlace.get(hv.id)!} C={C} R={R} />}
     </div>
   );
 }
@@ -253,7 +255,7 @@ function WallView({ it, C, R, sel, onDown, onDouble }: { it: WallItem; C: number
   );
 }
 
-function Popover({ it, levels, C, R }: { it: BoxItem; levels: UnitWithModel[][]; C: number; R: number }) {
+function Popover({ data, it, levels, C, R }: { data: LayoutData; it: BoxItem; levels: UnitWithModel[][]; C: number; R: number }) {
   const L = levels.length;
   const right = (it.x + it.w) / C > 0.62;
   const style: CSSProperties = {
@@ -270,7 +272,15 @@ function Popover({ it, levels, C, R }: { it: BoxItem; levels: UnitWithModel[][];
         <div key={i} className="row">
           <span className="lv">{L === 3 ? RACK_LEVELS[i] : '上'}</span>
           <div className="wrap">
-            {xs.map(({ unit, model }) => <CatTag key={unit.id} cat={model.cat}>{model.name}</CatTag>)}
+            {xs.map(({ unit, model }) => {
+              const partners = connectionsOf(data, unit.id).map((x) => unitLabel(data, x.partnerId, false));
+              return (
+                <span key={unit.id} className="pop-unit">
+                  <CatTag cat={model.cat}>{model.name}</CatTag>
+                  {partners.length > 0 && <span className="pop-link">↔ {partners.join('、')}</span>}
+                </span>
+              );
+            })}
             {xs.length === 0 && <span className="small muted" style={{ lineHeight: '20px' }}>空き</span>}
           </div>
         </div>

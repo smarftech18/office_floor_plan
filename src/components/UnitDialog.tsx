@@ -5,6 +5,7 @@ import { importPhoto, usePhotoUrl } from '../lib/photos';
 import type { Category, LayoutData, Model, Unit, UnitStatus } from '../lib/types';
 import { CameraIcon, StatusLabel } from './ui';
 import { useCats } from './categories';
+import { UnitConnections } from './Connections';
 
 /** 機器の詳細（機種の情報・写真・この1台の状態） */
 export function UnitDialog({ data, unitId, onApply, onClose, onSelectPlace }: {
@@ -121,6 +122,8 @@ export function UnitDialog({ data, unitId, onApply, onClose, onSelectPlace }: {
               <textarea className="textarea" rows={2} value={u.memo} placeholder="管理番号・検証中の店舗など" onChange={(e) => setU({ ...u, memo: e.target.value })} />
             </label>
           </div>
+
+          <UnitConnections data={data} unitId={unit.id} onApply={onApply} />
 
           {siblings.length > 1 && (
             <div>

@@ -71,6 +71,14 @@ export interface Unit {
   memo: string;
 }
 
+/** 機器同士の接続（例：セルフ外設機 ↔ 釣銭機） */
+export interface Connection {
+  id: string;
+  a: string; // Unit.id
+  b: string; // Unit.id
+  since: string; // 接続した日時（ISO）
+}
+
 /** 保存・書き出しの対象になるデータ本体 */
 export interface LayoutData {
   room: Room;
@@ -78,6 +86,7 @@ export interface LayoutData {
   items: Item[];
   models: Model[];
   units: Unit[];
+  connections: Connection[];
 }
 
 export interface LogEntry {

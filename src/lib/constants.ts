@@ -47,5 +47,6 @@ export function initialData(): LayoutData {
     ],
     models: [],
     units: [],
+    connections: [],
   };
 }

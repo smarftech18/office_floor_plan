@@ -5,6 +5,7 @@ import { importPhoto } from '../lib/photos';
 import type { BoxItem, Category, LayoutData, LogEntry, Model, Unit } from '../lib/types';
 import { CameraIcon, CatTag, CommitInput, StatusLabel, Thumb, fmtTime } from './ui';
 import { useCats } from './categories';
+import { ConnectionLine } from './Connections';
 
 type Apply = (d: LayoutData, text: string) => void;
 
@@ -23,6 +24,7 @@ function UnitRow({ data, unit, model, onApply, onOpen, showPlace }: {
         <CatTag cat={model.cat}>{model.name}</CatTag>
         <span className="small muted mono">{model.modelNo || '型番未登録'}</span>
         {showPlace && <span className="small muted">{unit.prev && ops.isOnTray(data, unit) ? `元: ${ops.placeName(data, unit.prev)}` : ops.placeName(data, unit.place)}</span>}
+        <ConnectionLine data={data} unitId={unit.id} />
         <StatusLabel status={unit.status} />
       </button>
       <select

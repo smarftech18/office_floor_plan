@@ -6,6 +6,7 @@ import { ItemToolbar, Palette, RoomBar } from './components/EditTools';
 import { UnitDialog } from './components/UnitDialog';
 import { initialData } from './lib/constants';
 import { CategoryDialog } from './components/CategoryDialog';
+import { ConnectionsDialog, LinkIcon } from './components/Connections';
 import { CategoryProvider, useCats } from './components/categories';
 import { exportToFile, importFromFile } from './lib/exportImport';
 import * as ops from './lib/ops';
@@ -35,6 +36,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
   const [openUnit, setOpenUnit] = useState<string | null>(null);
   const [showSnaps, setShowSnaps] = useState(false);
   const [showCats, setShowCats] = useState(false);
+  const [showConns, setShowConns] = useState(false);
   const [focusName, setFocusName] = useState(0); // 名前欄にフォーカスする合図
   const [renameToken, setRenameToken] = useState(0); // 右パネルの名前変更を開く合図
 
@@ -46,6 +48,19 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
     if (!query.trim()) return null;
     return new Set(searchUnits(data, query).filter((u) => !ops.isOnTray(data, u)).map((u) => u.place!.itemId));
   }, [data, query]);
+
+  // 選択中の置き場所の機器とつながっている機器の置き場所
+  const linkedIds = useMemo(() => {
+    const s = new Set<string>();
+    if (!selId) return s;
+    for (const u of ops.unitsAt(data, selId)) {
+      for (const { partnerId } of ops.connectionsOf(data, u.id)) {
+        const p = data.units.find((x) => x.id === partnerId);
+        if (p && !ops.isOnTray(data, p) && p.place!.itemId !== selId) s.add(p.place!.itemId);
+      }
+    }
+    return s;
+  }, [data, selId]);
 
   const counts = useMemo(() => {
     const models = new Map(data.models.map((m) => [m.id, m]));
@@ -61,7 +76,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('input, textarea, select, [role="dialog"]') || openUnit || showSnaps || showCats) return;
+      if (t.closest('input, textarea, select, [role="dialog"]') || openUnit || showSnaps || showCats || showConns) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); dispatch({ type: e.shiftKey ? 'redo' : 'undo' }); return; }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); dispatch({ type: 'redo' }); return; }
@@ -78,7 +93,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [data, sel, editing, openUnit, showSnaps, showCats, apply, dispatch]);
+  }, [data, sel, editing, openUnit, showSnaps, showCats, showConns, apply, dispatch]);
 
   const doExport = () => exportToFile(toSaved(state)).catch((e) => window.alert('書き出しに失敗しました: ' + String(e)));
   const doImport = async (f: File) => {
@@ -104,7 +119,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
         editing={editing} setEditing={(v) => { setEditing(v); }} query={query} setQuery={setQuery}
         canUndo={state.past.length > 0} canRedo={state.future.length > 0}
         onUndo={() => dispatch({ type: 'undo' })} onRedo={() => dispatch({ type: 'redo' })}
-        onNewDevice={openNew} onExport={doExport} onImport={doImport} onSnapshots={() => setShowSnaps(true)} onCategories={() => setShowCats(true)} onReset={doReset} saveError={saveError}
+        onNewDevice={openNew} onExport={doExport} onImport={doImport} onSnapshots={() => setShowSnaps(true)} onCategories={() => setShowCats(true)} onConnections={() => setShowConns(true)} onReset={doReset} saveError={saveError}
       />
       <div className="filterbar">
         <span className="small muted">区分で絞り込み</span>
@@ -115,6 +130,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
           </button>
         ))}
         <button className="btn" style={{ height: 34 }} onClick={() => setShowCats(true)}>区分を編集</button>
+        <button className="btn" style={{ height: 34 }} onClick={() => setShowConns(true)}><LinkIcon size={14} />接続の一覧 <span className="mono small">{data.connections.length}</span></button>
       </div>
       <main className="main">
         {editing && <Palette data={data} onApply={onApply} onSelect={(id) => { setSelId(id); setFocusName(Date.now()); }} onNewDevice={openNew} />}
@@ -123,7 +139,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
           {editing && <ItemToolbar data={data} item={sel} onApply={onApply} onSelect={setSelId} focusName={focusName} />}
           <div className="plan-scroll">
             <FloorPlan
-              data={data} editable={editing} selId={selId} onSelect={setSelId} hitIds={hitIds} filterCat={filterCat} zoom={zoom}
+              data={data} editable={editing} selId={selId} onSelect={setSelId} hitIds={hitIds} linkedIds={linkedIds} filterCat={filterCat} zoom={zoom}
               onRename={(id) => { setSelId(id); if (editing) setFocusName(Date.now()); else setRenameToken(Date.now()); }}
               onPreview={(d) => dispatch({ type: 'preview', data: d })}
               onCommit={(d, text, before) => dispatch({ type: 'apply', data: d, text, before })}
@@ -136,6 +152,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
               </span>
             ))}
             <span>ラックにマウスを乗せると中身を全部表示／クリックで右に一覧</span>
+            {linkedIds.size > 0 && <span className="linked-legend"><span className="linked-sample" />選択中のラックの機器とつながっている機器がある場所</span>}
           </div>
         </section>
         <aside className="side">
@@ -149,6 +166,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
         </aside>
       </main>
       {openUnit && <UnitDialog data={data} unitId={openUnit} onApply={onApply} onClose={() => setOpenUnit(null)} onSelectPlace={setSelId} />}
+      {showConns && <ConnectionsDialog data={data} onApply={onApply} onClose={() => setShowConns(false)} onSelectPlace={setSelId} />}
       {showCats && <CategoryDialog data={data} onApply={onApply} onClose={() => setShowCats(false)} />}
       {showSnaps && (
         <SnapshotDialog

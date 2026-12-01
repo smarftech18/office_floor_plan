@@ -1,6 +1,6 @@
 // ===== データ操作（すべて純粋関数：元のデータは変更せず、新しいデータを返す） =====
 import { DEFAULT_CATEGORIES, RACK_LEVELS } from './constants';
-import type { BoxItem, CategoryDef, Item, LayoutData, Model, Place, Unit, WallItem } from './types';
+import type { BoxItem, CategoryDef, Connection, Item, LayoutData, Model, Place, Unit, WallItem } from './types';
 import { isWall } from './types';
 
 export const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -161,13 +161,63 @@ export function updateUnit(d: LayoutData, unitId: string, patch: Partial<Unit>):
   return { ...d, units: d.units.map((u) => (u.id === unitId ? { ...u, ...patch, id: u.id } : u)) };
 }
 
-/** 1台削除。最後の1台なら機種も消す */
+/** 1台削除。最後の1台なら機種も消す。接続も外す */
 export function removeUnit(d: LayoutData, unitId: string): LayoutData {
   const u = d.units.find((x) => x.id === unitId);
   if (!u) return d;
   const units = d.units.filter((x) => x.id !== unitId);
   const stillUsed = units.some((x) => x.modelId === u.modelId);
-  return { ...d, units, models: stillUsed ? d.models : d.models.filter((m) => m.id !== u.modelId) };
+  return {
+    ...d,
+    units,
+    models: stillUsed ? d.models : d.models.filter((m) => m.id !== u.modelId),
+    connections: d.connections.filter((c) => c.a !== unitId && c.b !== unitId),
+  };
+}
+
+// ---------- 機器同士の接続 ----------
+
+export const unitCat = (d: LayoutData, unitId: string): string | undefined => {
+  const u = d.units.find((x) => x.id === unitId);
+  return u && d.models.find((m) => m.id === u.modelId)?.cat;
+};
+
+/** その機器の接続先の一覧 */
+export function connectionsOf(d: LayoutData, unitId: string): { conn: Connection; partnerId: string }[] {
+  return d.connections
+    .filter((c) => c.a === unitId || c.b === unitId)
+    .map((c) => ({ conn: c, partnerId: c.a === unitId ? c.b : c.a }));
+}
+
+/**
+ * 接続する。1台につき「相手の区分ごとに1台」まで。
+ * 例：セルフ外設機Aを釣銭機Xにつなぐと、Aが前につながっていた釣銭機と、Xが前につながっていたセルフ外設機との接続は外れる（付け替え）
+ */
+export function connectUnits(d: LayoutData, a: string, b: string): { data: LayoutData; removed: Connection[] } {
+  if (a === b || !d.units.some((u) => u.id === a) || !d.units.some((u) => u.id === b)) return { data: d, removed: [] };
+  if (d.connections.some((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a))) return { data: d, removed: [] };
+  const catA = unitCat(d, a), catB = unitCat(d, b);
+  const clashes = (c: Connection) => {
+    for (const [me, otherCat] of [[a, catB], [b, catA]] as const) {
+      if (c.a !== me && c.b !== me) continue;
+      const partner = c.a === me ? c.b : c.a;
+      if (unitCat(d, partner) === otherCat) return true;
+    }
+    return false;
+  };
+  const removed = d.connections.filter(clashes);
+  const conn: Connection = { id: uid('k'), a, b, since: new Date().toISOString() };
+  return { data: { ...d, connections: [...d.connections.filter((c) => !clashes(c)), conn] }, removed };
+}
+
+export const disconnect = (d: LayoutData, connId: string): LayoutData => ({ ...d, connections: d.connections.filter((c) => c.id !== connId) });
+
+/** 機器の表示名（同じ機種が複数台あるときは置き場所を付ける） */
+export function unitLabel(d: LayoutData, unitId: string, withPlace = true): string {
+  const u = d.units.find((x) => x.id === unitId);
+  const m = u && d.models.find((x) => x.id === u.modelId);
+  if (!u || !m) return '（削除された機器）';
+  return withPlace ? `${m.name}（${placeName(d, isOnTray(d, u) ? null : u.place)}）` : m.name;
 }
 
 /** 略称の自動生成（空欄のとき） */
@@ -185,7 +235,8 @@ export function photoIdsIn(datas: LayoutData[]): Set<string> {
 /** 古いデータ（区分を持っていない版）に、最初の区分を補う */
 export function normalizeData(d: LayoutData): LayoutData {
   const cats = Array.isArray(d.categories) && d.categories.length ? d.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c }));
-  return cats === d.categories ? d : { ...d, categories: cats };
+  const conns = Array.isArray(d.connections) ? d.connections : [];
+  return cats === d.categories && conns === d.connections ? d : { ...d, categories: cats, connections: conns };
 }
 
 export const categoryUseCount = (d: LayoutData, id: string) => d.models.filter((m) => m.cat === id).length;

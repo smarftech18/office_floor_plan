@@ -41,6 +41,12 @@ npm test           # データ操作のテスト
 - 部屋の幅・奥行の変更（はみ出したものは内側へ寄せる）
 - キーボード：Delete 削除 / R 回転 / Esc 選択解除
 
+**機器同士の接続（例：セルフ外設機 ↔ 釣銭機）**
+- 機器の詳細の「接続」欄、または絞り込み欄の「接続の一覧」から、2台をつなぐ・外す
+- 同じ区分の相手は1台まで。つながっている機器を別の相手につなぐと、前の接続を外してつなぎ替える（確認あり）
+- 右パネルの各機器に接続先を表示。ラックを選ぶと、つながっている機器があるラックを点線で強調。吹き出しにも「↔ 接続先」を表示
+- 「接続の一覧」では、今の接続・つないだ日時・どこにもつながっていない機器を確認できる
+
 **区分の編集（絞り込み欄の「区分を編集」／「データ ▾」→「区分の編集」）**
 - 区分（POS・釣銭機など）の追加、名前・頭文字・色の変更、並べ替え、削除
 - 色はベース色を1つ選ぶだけ。ラベルの背景色と文字色は、読みやすい組み合わせ（コントラスト4.5以上）を自動で作る
@@ -71,6 +77,7 @@ src/
     UnitDialog.tsx       機器の詳細（写真・機種情報・この1台の状態）
     EditTools.tsx        配置編集用（左のメニュー・部屋のサイズ・選択中のもののツールバー）
     Header.tsx           ヘッダー・データメニュー・版の保存/復元
+    Connections.tsx      機器同士の接続（詳細の接続欄・接続の一覧）
     CategoryDialog.tsx   区分の編集画面
     categories.tsx       区分を各画面に配る仕組み（色の計算済み）
     ui.tsx               小さな共通部品
@@ -97,6 +104,7 @@ LayoutData {
         | WallItem { id, kind: door|window, name, wall: top|bottom|left|right, pos, len }
   models: { id, name, short, cat, modelNo, maker, memo, photoIds[] }   // 機種（写真・型番は機種に1回）
   units:  { id, modelId, place: {itemId, level} | null, prev, status, memo }  // 1台ごと。place=null は仮置き
+  connections: { id, a, b, since }[]                         // 機器同士の接続（a・b は units の id）
 }
 ```
 

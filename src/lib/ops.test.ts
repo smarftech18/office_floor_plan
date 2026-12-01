@@ -173,3 +173,56 @@ describe('区分', () => {
     }
   });
 });
+
+describe('機器の接続', () => {
+  const setup = () => {
+    let d = base();
+    const add = (name: string, cat: string) => {
+      const r = ops.addModel(d, { name, short: name, cat, modelNo: '', maker: '', memo: '', photoIds: [] });
+      const u = ops.addUnit(r.data, r.model.id, { itemId: 'B', level: 0 });
+      d = u.data;
+      return u.unit.id;
+    };
+    const s1 = add('セルフA', 'self'), s2 = add('セルフB', 'self'), c1 = add('釣X', 'chg'), c2 = add('釣Y', 'chg'), p1 = add('POS1', 'pos');
+    return { d: () => d, s1, s2, c1, c2, p1 };
+  };
+
+  it('つなぐと両方から接続先が見える', () => {
+    const t = setup();
+    const d = ops.connectUnits(t.d(), t.s1, t.c1).data;
+    expect(ops.connectionsOf(d, t.s1).map((x) => x.partnerId)).toEqual([t.c1]);
+    expect(ops.connectionsOf(d, t.c1).map((x) => x.partnerId)).toEqual([t.s1]);
+  });
+
+  it('付け替え：同じ区分の相手は1台まで（前の接続は外れる）', () => {
+    const t = setup();
+    let d = ops.connectUnits(t.d(), t.s1, t.c1).data;
+    d = ops.connectUnits(d, t.s2, t.c2).data;
+    const r = ops.connectUnits(d, t.s1, t.c2); // セルフA を 釣Y へ
+    expect(r.removed).toHaveLength(2); // A-X と B-Y が外れる
+    expect(ops.connectionsOf(r.data, t.s1).map((x) => x.partnerId)).toEqual([t.c2]);
+    expect(ops.connectionsOf(r.data, t.c1)).toHaveLength(0);
+    expect(ops.connectionsOf(r.data, t.s2)).toHaveLength(0);
+  });
+
+  it('違う区分の相手なら複数つなげる', () => {
+    const t = setup();
+    let d = ops.connectUnits(t.d(), t.s1, t.c1).data;
+    d = ops.connectUnits(d, t.s1, t.p1).data;
+    expect(ops.connectionsOf(d, t.s1)).toHaveLength(2);
+  });
+
+  it('機器を削除すると接続も消える・切断できる', () => {
+    const t = setup();
+    let d = ops.connectUnits(t.d(), t.s1, t.c1).data;
+    const id = d.connections[0].id;
+    expect(ops.disconnect(d, id).connections).toHaveLength(0);
+    d = ops.removeUnit(d, t.c1);
+    expect(d.connections).toHaveLength(0);
+  });
+
+  it('接続を持たない古いデータには空の一覧を補う', () => {
+    const old = { ...base(), connections: undefined } as unknown as ReturnType<typeof base>;
+    expect(ops.normalizeData(old).connections).toEqual([]);
+  });
+});

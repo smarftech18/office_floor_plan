@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { Snapshot } from '../lib/types';
 import { SearchIcon, fmtTime } from './ui';
 
-export function Header({ editing, setEditing, query, setQuery, canUndo, canRedo, onUndo, onRedo, onNewDevice, onExport, onImport, onSnapshots, onCategories, onReset, saveError }: {
+export function Header({ editing, setEditing, query, setQuery, canUndo, canRedo, onUndo, onRedo, onNewDevice, onExport, onImport, onSnapshots, onCategories, onConnections, onReset, saveError }: {
   editing: boolean; setEditing: (v: boolean) => void; query: string; setQuery: (v: string) => void;
   canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; onNewDevice: () => void;
-  onExport: () => void; onImport: (f: File) => void; onSnapshots: () => void; onCategories: () => void; onReset: () => void; saveError: string | null;
+  onExport: () => void; onImport: (f: File) => void; onSnapshots: () => void; onCategories: () => void; onConnections: () => void; onReset: () => void; saveError: string | null;
 }) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -41,6 +41,7 @@ export function Header({ editing, setEditing, query, setQuery, canUndo, canRedo,
           <div className="menu" role="menu">
             <button role="menuitem" onClick={() => { setMenu(false); onSnapshots(); }}>版の保存・復元…</button>
             <button role="menuitem" onClick={() => { setMenu(false); onCategories(); }}>区分の編集（名前・色）…</button>
+            <button role="menuitem" onClick={() => { setMenu(false); onConnections(); }}>接続の一覧…</button>
             <hr />
             <button role="menuitem" onClick={() => { setMenu(false); onExport(); }}>ファイルに書き出す（バックアップ・共有）</button>
             <label role="menuitem">

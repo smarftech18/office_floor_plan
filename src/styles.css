@@ -179,3 +179,16 @@ button:disabled { opacity: 0.4; cursor: default; }
 .swatch { width: 30px; height: 30px; border-radius: 6px; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line-2); }
 .swatch.on { box-shadow: 0 0 0 2px var(--ink); }
 .rename { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 0; }
+
+/* 接続 */
+.conn-line { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #0E7490; }
+.box.linked { outline: 2.5px dashed #0891B2; outline-offset: 2px; z-index: 1; }
+.linked-legend { display: inline-flex; align-items: center; gap: 6px; color: #0E7490; }
+.linked-sample { width: 16px; height: 10px; outline: 2px dashed #0891B2; }
+.pop-unit { display: inline-flex; flex-direction: column; gap: 1px; }
+.pop-link { font-size: 11px; color: #0E7490; padding-left: 4px; }
+.conn-row { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid #e4e7e2; border-radius: 6px; color: #0E7490; }
+.conn-side { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--ink); }
+.linkish { border: 0; background: none; padding: 0; text-align: left; color: #1D4ED8; text-decoration: underline; cursor: pointer; }
+.free-chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; border: 1px dashed var(--line-2); border-radius: 6px; background: #fff; }
+.free-chip:hover { border-color: var(--ink); }
