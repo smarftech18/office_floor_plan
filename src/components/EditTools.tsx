@@ -1,5 +1,6 @@
 import { CELL_M, WALL_JP, toCells, toM } from '../lib/constants';
 import * as ops from '../lib/ops';
+import { KEY } from '../lib/keys';
 import type { Item, LayoutData } from '../lib/types';
 import { isWall } from '../lib/types';
 import { CommitInput } from './ui';
@@ -31,7 +32,7 @@ export function Palette({ data, onApply, onSelect, onNewDevice }: {
       <div className="group">機器</div>
       <button className="btn" style={{ borderColor: '#1C2321', fontWeight: 700 }} onClick={onNewDevice}>＋ 新しい機器</button>
       <div className="note" style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}>
-        追加したものは部屋の中央に出ます。<br />ドラッグ：移動<br />四隅の■：サイズ変更<br />R：90°回転<br />Delete：削除<br />Ctrl+Z：元に戻す
+        追加したものは部屋の中央に出ます。<br />ドラッグ：移動<br />四隅の■：サイズ変更<br />ダブルクリック：名前<br />R：90°回転<br />{KEY.del}：削除<br />{KEY.copy} / {KEY.paste}：コピー・貼り付け（中身ごと）<br />{KEY.dup}：中身ごと複製<br />{KEY.undo}：元に戻す<br />{KEY.redo}：やり直す
       </div>
     </nav>
   );
@@ -70,21 +71,23 @@ export function RoomBar({ data, editable, zoom, setZoom, onApply }: {
 }
 
 /** 選択中のもの（名前・サイズ・回転・複製・削除） */
-export function ItemToolbar({ data, item, onApply, onSelect, focusName }: { data: LayoutData; item: Item | undefined; onApply: Apply; onSelect: (id: string | null) => void; focusName?: number }) {
+export function ItemToolbar({ data, item, onApply, focusName, onDelete, onDuplicate, onCopy, onPaste, canPaste, keys }: {
+  data: LayoutData; item: Item | undefined; onApply: Apply; focusName?: number;
+  onDelete: () => void; onDuplicate: (withContents: boolean) => void; onCopy: () => void; onPaste: () => void; canPaste: boolean;
+  keys: { copy: string; paste: string; dup: string; del: string };
+}) {
   if (!item) {
-    return <div className="bar" style={{ minHeight: 36 }}><span className="small muted">クリックで選択、ドラッグで移動、四隅の■でサイズ変更（50cm単位）。ダブルクリックで名前を変更。入口・窓は壁に沿って動き、別の壁にも移せます。</span></div>;
+    return (
+      <div className="bar" style={{ minHeight: 36 }}>
+        <span className="small muted">クリックで選択、ドラッグで移動、四隅の■でサイズ変更（50cm単位）。ダブルクリックで名前を変更。入口・窓は壁に沿って動き、別の壁にも移せます。</span>
+        {canPaste && <button className="btn" onClick={onPaste} title={`貼り付け（${keys.paste}）`}>貼り付け</button>}
+      </div>
+    );
   }
+  const hasLevels = ops.levelsOf(item) > 0;
+  const count = ops.unitsAt(data, item.id).length;
   const dupName = data.items.some((i) => i.id !== item.id && i.name === item.name);
   const rename = (v: string) => { const n = v.trim(); if (n && n !== item.name) onApply(ops.updateItem(data, item.id, { name: n }), `${item.name} を「${n}」に名前変更`); };
-  const del = () => {
-    const r = ops.removeItem(data, item.id);
-    onApply(r.data, `${item.name} を削除${r.moved ? `（中身${r.moved}台は仮置きへ）` : ''}`);
-    onSelect(null);
-  };
-  const dup = () => {
-    const r = ops.duplicateItem(data, item.id);
-    if (r) { onApply(r.data, `${item.name} を複製（${r.item.name}）`); onSelect(r.item.id); }
-  };
   return (
     <div className="bar" style={{ minHeight: 36 }}>
       <label className="inline-field">名前<CommitInput key={item.id + 'n'} value={item.name} onCommit={rename} width={130} focusToken={focusName} /></label>
@@ -104,8 +107,17 @@ export function ItemToolbar({ data, item, onApply, onSelect, focusName }: { data
           <button className="btn" onClick={() => onApply(ops.rotateItem(data, item.id), `${item.name} を90°回転`)}>90°回転</button>
         </>
       )}
-      <button className="btn" onClick={dup}>複製</button>
-      <button className="btn danger" onClick={del}>削除</button>
+      {hasLevels ? (
+        <>
+          <button className="btn" onClick={() => onDuplicate(true)} title={`置いてある機器${count}台も一緒に複製（${keys.dup}）`}>中身ごと複製</button>
+          <button className="btn" onClick={() => onDuplicate(false)} title="空のラックとして複製">{item.kind === 'rack' ? 'ラックだけ複製' : '形だけ複製'}</button>
+        </>
+      ) : (
+        <button className="btn" onClick={() => onDuplicate(false)}>複製</button>
+      )}
+      <button className="btn" onClick={onCopy} title={`コピー（${keys.copy}）。あとで ${keys.paste} で貼り付け`}>コピー</button>
+      {canPaste && <button className="btn" onClick={onPaste} title={`貼り付け（${keys.paste}）`}>貼り付け</button>}
+      <button className="btn danger" onClick={onDelete} title={`削除（${keys.del}）`}>削除</button>
     </div>
   );
 }

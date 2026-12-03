@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Snapshot } from '../lib/types';
 import { SearchIcon, fmtTime } from './ui';
 
-export function Header({ editing, setEditing, query, setQuery, canUndo, canRedo, onUndo, onRedo, onNewDevice, onExport, onImport, onSnapshots, onCategories, onConnections, onReset, saveError }: {
+export function Header({ editing, setEditing, query, setQuery, canUndo, canRedo, undoTitle, redoTitle, onUndo, onRedo, onNewDevice, onExport, onImport, onSnapshots, onCategories, onConnections, onReset, saveError }: {
   editing: boolean; setEditing: (v: boolean) => void; query: string; setQuery: (v: string) => void;
-  canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; onNewDevice: () => void;
+  canUndo: boolean; canRedo: boolean; undoTitle: string; redoTitle: string; onUndo: () => void; onRedo: () => void; onNewDevice: () => void;
   onExport: () => void; onImport: (f: File) => void; onSnapshots: () => void; onCategories: () => void; onConnections: () => void; onReset: () => void; saveError: string | null;
 }) {
   const [menu, setMenu] = useState(false);
@@ -30,8 +30,12 @@ export function Header({ editing, setEditing, query, setQuery, canUndo, canRedo,
       {saveError && <span className="save-err">{saveError}</span>}
       <span className="spacer" />
       <button className="btn primary" onClick={onNewDevice}>＋ 新しい機器を登録</button>
-      <button className="btn" onClick={onUndo} disabled={!canUndo} title="元に戻す（Ctrl+Z）">元に戻す</button>
-      <button className="btn" onClick={onRedo} disabled={!canRedo} title="やり直す（Ctrl+Y）">やり直す</button>
+      <button className="btn" onClick={onUndo} disabled={!canUndo} title={undoTitle} aria-label={undoTitle}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>元に戻す
+      </button>
+      <button className="btn" onClick={onRedo} disabled={!canRedo} title={redoTitle} aria-label={redoTitle}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>やり直す
+      </button>
       <button className="btn" style={editing ? { background: '#1C2321', color: '#fff', borderColor: '#1C2321', fontWeight: 700 } : undefined} onClick={() => setEditing(!editing)}>
         {editing ? '編集を終了' : '配置を編集'}
       </button>

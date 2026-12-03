@@ -192,3 +192,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .linkish { border: 0; background: none; padding: 0; text-align: left; color: #1D4ED8; text-decoration: underline; cursor: pointer; }
 .free-chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; border: 1px dashed var(--line-2); border-radius: 6px; background: #fff; }
 .free-chip:hover { border-color: var(--ink); }
+
+/* 操作のお知らせ */
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 70; max-width: min(640px, 92vw); padding: 12px 18px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: toast-in .18s ease-out; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }

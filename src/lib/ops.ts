@@ -115,18 +115,53 @@ export function removeItem(d: LayoutData, id: string): { data: LayoutData; moved
   return { data: { ...d, items: d.items.filter((i) => i.id !== id), units }, moved };
 }
 
-/** 選択中のラックを複製（中身は複製しない） */
-export function duplicateItem(d: LayoutData, id: string): { data: LayoutData; item: Item } | null {
-  const it = d.items.find((i) => i.id === id);
-  if (!it) return null;
+/** 複製（withContents=true なら置いてある機器も） */
+export function duplicateItem(d: LayoutData, id: string, withContents = false): { data: LayoutData; item: Item; unitCount: number } | null {
+  const clip = copyItem(d, id, withContents);
+  return clip ? pasteItem(d, clip, 1) : null;
+}
+
+// ---------- コピー・貼り付け ----------
+
+/** コピーしたもの（元が消えても貼り付けられるよう、中身ごと控えておく） */
+export interface ItemClip {
+  item: Item;
+  units: { modelId: string; level: number }[];
+}
+
+export function copyItem(d: LayoutData, id: string, withContents: boolean): ItemClip | null {
+  const item = d.items.find((i) => i.id === id);
+  if (!item) return null;
+  const units = withContents ? d.units.filter((u) => u.place?.itemId === id).map((u) => ({ modelId: u.modelId, level: u.place!.level })) : [];
+  return { item, units };
+}
+
+/** 標準の名前（ラック＋ID）なら新しい標準名、変えてあれば「〇〇 のコピー」 */
+function copyName(it: Item, newId: string): string {
+  if (it.kind === 'rack') return it.name === 'ラック' + it.id ? 'ラック' + newId : `${it.name} のコピー`;
+  return it.name;
+}
+
+/**
+ * 貼り付け。n 回目ほど右下にずらす。
+ * 機器は「同じ機種の別の1台」として作る（状態は使用可・メモと接続は引き継がない）
+ */
+export function pasteItem(d: LayoutData, clip: ItemClip, n = 1): { data: LayoutData; item: Item; unitCount: number } {
+  const src = clip.item;
   let item: Item;
-  if (isWall(it)) item = { ...it, id: uid(it.kind), pos: it.pos + it.len };
-  else if (it.kind === 'rack') {
-    const nid = nextRackId(d);
-    item = { ...it, id: nid, name: 'ラック' + nid, x: it.x + 1, y: it.y + 1 };
-  } else item = { ...it, id: uid(it.kind), x: it.x + 1, y: it.y + 1 };
+  if (isWall(src)) {
+    item = { ...src, id: uid(src.kind), pos: src.pos + src.len * n };
+  } else {
+    const id = src.kind === 'rack' ? nextRackId(d) : uid(src.kind);
+    item = { ...src, id, name: copyName(src, id), x: src.x + n, y: src.y + n };
+  }
   item = fitItem(item, d.room.cols, d.room.rows);
-  return { data: { ...d, items: [...d.items, item] }, item };
+  const models = new Set(d.models.map((m) => m.id));
+  const L = levelsOf(item);
+  const units: Unit[] = clip.units
+    .filter((u) => models.has(u.modelId) && u.level < L)
+    .map((u) => ({ id: uid('u'), modelId: u.modelId, place: { itemId: item.id, level: u.level }, prev: null, status: 'ok', memo: '' }));
+  return { data: { ...d, items: [...d.items, item], units: [...d.units, ...units] }, item, unitCount: units.length };
 }
 
 // ---------- 機種・機器 ----------

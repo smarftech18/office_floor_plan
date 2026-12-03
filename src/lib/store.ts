@@ -8,10 +8,16 @@ import type { LayoutData, LogEntry, SavedState, Snapshot } from './types';
 const MAX_UNDO = 100;
 const MAX_LOG = 300;
 
+/** 元に戻す／やり直すの1件：その時点のデータと、何の操作だったか */
+export interface HistEntry {
+  data: LayoutData;
+  text: string;
+}
+
 export interface StoreState {
   data: LayoutData;
-  past: LayoutData[];
-  future: LayoutData[];
+  past: HistEntry[]; // 末尾ほど新しい。text はそこから先に進めた操作の名前
+  future: HistEntry[]; // 先頭ほど近い。text はやり直す操作の名前
   log: LogEntry[];
   snapshots: Snapshot[];
 }
@@ -33,19 +39,19 @@ export function reducer(s: StoreState, a: Action): StoreState {
     case 'apply': {
       const before = a.before ?? s.data;
       if (before === a.data) return s;
-      return { ...s, data: a.data, past: [...s.past, before].slice(-MAX_UNDO), future: [], log: [entry(a.text), ...s.log].slice(0, MAX_LOG) };
+      return { ...s, data: a.data, past: [...s.past, { data: before, text: a.text }].slice(-MAX_UNDO), future: [], log: [entry(a.text), ...s.log].slice(0, MAX_LOG) };
     }
     case 'preview':
       return { ...s, data: a.data };
     case 'undo': {
       if (!s.past.length) return s;
       const prev = s.past[s.past.length - 1];
-      return { ...s, data: prev, past: s.past.slice(0, -1), future: [s.data, ...s.future], log: [entry('元に戻した'), ...s.log].slice(0, MAX_LOG) };
+      return { ...s, data: prev.data, past: s.past.slice(0, -1), future: [{ data: s.data, text: prev.text }, ...s.future], log: [entry(`元に戻した：${prev.text}`), ...s.log].slice(0, MAX_LOG) };
     }
     case 'redo': {
       if (!s.future.length) return s;
       const [next, ...rest] = s.future;
-      return { ...s, data: next, past: [...s.past, s.data], future: rest, log: [entry('やり直した'), ...s.log].slice(0, MAX_LOG) };
+      return { ...s, data: next.data, past: [...s.past, { data: s.data, text: next.text }], future: rest, log: [entry(`やり直した：${next.text}`), ...s.log].slice(0, MAX_LOG) };
     }
     case 'load':
       return { data: normalizeData(a.saved.data), past: [], future: [], log: a.saved.log ?? [], snapshots: a.saved.snapshots ?? [] };
@@ -56,7 +62,8 @@ export function reducer(s: StoreState, a: Action): StoreState {
     case 'snapshotRestore': {
       const snap = s.snapshots.find((x) => x.id === a.id);
       if (!snap) return s;
-      return { ...s, data: normalizeData(snap.data), past: [...s.past, s.data].slice(-MAX_UNDO), future: [], log: [entry(`版「${snap.name}」に戻した`), ...s.log].slice(0, MAX_LOG) };
+      const text = `版「${snap.name}」に戻した`;
+      return { ...s, data: normalizeData(snap.data), past: [...s.past, { data: s.data, text }].slice(-MAX_UNDO), future: [], log: [entry(text), ...s.log].slice(0, MAX_LOG) };
     }
     case 'snapshotDelete':
       return { ...s, snapshots: s.snapshots.filter((x) => x.id !== a.id) };

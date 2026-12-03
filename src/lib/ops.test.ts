@@ -232,3 +232,58 @@ describe('機器の接続', () => {
     expect(ops.normalizeData(old).connections).toEqual([]);
   });
 });
+
+describe('ラックのコピー', () => {
+  const withUnits = () => {
+    let d = base();
+    const r = ops.addModel(d, { name: 'POS1', short: 'POS1', cat: 'pos', modelNo: '', maker: '', memo: '', photoIds: [] });
+    d = ops.addUnit(r.data, r.model.id, { itemId: 'A', level: 0 }).data;
+    d = ops.addUnit(d, r.model.id, { itemId: 'A', level: 2 }).data;
+    return d;
+  };
+
+  it('中身ごと複製すると、同じ機種の機器が同じ段に入る', () => {
+    const d = withUnits();
+    const r = ops.duplicateItem(d, 'A', true)!;
+    expect(r.unitCount).toBe(2);
+    expect(r.item.name).toBe('ラック' + r.item.id);
+    expect(ops.unitsAt(r.data, r.item.id, 0)).toHaveLength(1);
+    expect(ops.unitsAt(r.data, r.item.id, 2)).toHaveLength(1);
+    expect(ops.unitsAt(r.data, 'A')).toHaveLength(2); // 元はそのまま
+    expect(r.data.models).toHaveLength(1); // 機種は増えない
+  });
+
+  it('ラックだけ複製すると空', () => {
+    const r = ops.duplicateItem(withUnits(), 'A', false)!;
+    expect(r.unitCount).toBe(0);
+  });
+
+  it('名前を変えたラックは「〇〇 のコピー」', () => {
+    const d = ops.updateItem(withUnits(), 'A', { name: 'POS検証棚' });
+    expect(ops.duplicateItem(d, 'A', true)!.item.name).toBe('POS検証棚 のコピー');
+  });
+
+  it('元を消しても、コピーしておいたものは貼り付けられる・貼るたびにずれる', () => {
+    let d = withUnits();
+    const clip = ops.copyItem(d, 'A', true)!;
+    d = ops.removeItem(d, 'A').data;
+    const p1 = ops.pasteItem(d, clip, 1);
+    const p2 = ops.pasteItem(p1.data, clip, 2);
+    const b1 = p1.item as BoxItem, b2 = p2.item as BoxItem;
+    expect([b2.x - b1.x, b2.y - b1.y]).toEqual([1, 1]);
+    expect(p2.unitCount).toBe(2);
+  });
+});
+
+describe('元に戻す・やり直すの操作名', () => {
+  it('戻す・やり直すときに何の操作かが分かる', () => {
+    let s: StoreState = { data: base(), past: [], future: [], log: [], snapshots: [] };
+    s = reducer(s, { type: 'apply', data: ops.rotateItem(s.data, 'A'), text: 'ラックA を90°回転' });
+    expect(s.past[0].text).toBe('ラックA を90°回転');
+    s = reducer(s, { type: 'undo' });
+    expect(s.future[0].text).toBe('ラックA を90°回転');
+    expect(s.log[0].text).toBe('元に戻した：ラックA を90°回転');
+    s = reducer(s, { type: 'redo' });
+    expect(s.log[0].text).toBe('やり直した：ラックA を90°回転');
+  });
+});
