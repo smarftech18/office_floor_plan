@@ -43,6 +43,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
   useEffect(() => { if (focusName && focusName.id !== selId) setFocusName(null); }, [selId, focusName]);
   const [renameToken, setRenameToken] = useState(0); // 右パネルの名前変更を開く合図
   const clip = useRef<{ c: ops.ItemClip; n: number } | null>(null); // コピーしたラック
+  const [hasClip, setHasClip] = useState(false); // 「貼り付け」ボタンを出すため
   const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
   const showToast = useCallback((text: string) => setToast({ text, id: Date.now() }), []);
   useEffect(() => {
@@ -89,13 +90,11 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
   const undo = useCallback(() => {
     if (!undoText) return;
     dispatch({ type: 'undo' });
-    showToast(`元に戻しました：${undoText}`);
-  }, [undoText, dispatch, showToast]);
+  }, [undoText, dispatch]);
   const redo = useCallback(() => {
     if (!redoText) return;
     dispatch({ type: 'redo' });
-    showToast(`やり直しました：${redoText}`);
-  }, [redoText, dispatch, showToast]);
+  }, [redoText, dispatch]);
 
   // ---------- 削除・コピー・貼り付け ----------
   const removeSel = useCallback(() => {
@@ -103,8 +102,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
     const r = ops.removeItem(data, sel.id);
     apply(r.data, `${sel.name} を削除${r.moved ? `（中身${r.moved}台は仮置きへ）` : ''}`);
     setSelId(null);
-    showToast(`${sel.name} を削除しました${r.moved ? `（中の機器${r.moved}台は仮置きへ）` : ''}。${KEY.undo} で元に戻せます`);
-  }, [sel, data, apply, showToast]);
+  }, [sel, data, apply]);
 
   const duplicateSel = useCallback((withContents: boolean) => {
     if (!sel) return;
@@ -112,26 +110,24 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
     if (!r) return;
     apply(r.data, `${sel.name} を${withContents && r.unitCount ? `中身（${r.unitCount}台）ごと` : ''}複製（${r.item.name}）`);
     setSelId(r.item.id);
-    showToast(`${r.item.name} を作りました${r.unitCount ? `（機器${r.unitCount}台も複製）` : ''}`);
-  }, [sel, data, apply, showToast]);
+  }, [sel, data, apply]);
 
   const copySel = useCallback(() => {
     if (!sel) return;
     const c = ops.copyItem(data, sel.id, true);
     if (!c) return;
     clip.current = { c, n: 0 };
-    showToast(`${sel.name} を${c.units.length ? `中身（${c.units.length}台）ごと` : ''}コピーしました。${KEY.paste} で貼り付け`);
-  }, [sel, data, showToast]);
+    setHasClip(true);
+  }, [sel, data]);
 
   const paste = useCallback(() => {
     const cl = clip.current;
-    if (!cl) { showToast('先にラックを選んで ' + KEY.copy + ' でコピーしてください'); return; }
+    if (!cl) return;
     cl.n += 1;
     const r = ops.pasteItem(data, cl.c, cl.n);
     apply(r.data, `${cl.c.item.name} を貼り付け（${r.item.name}${r.unitCount ? `・機器${r.unitCount}台` : ''}）`);
     setSelId(r.item.id);
-    showToast(`${r.item.name} を貼り付けました${r.unitCount ? `（機器${r.unitCount}台）` : ''}`);
-  }, [data, apply, showToast]);
+  }, [data, apply]);
 
   // キーボード操作
   useEffect(() => {
@@ -202,7 +198,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
         {editing && <Palette data={data} onApply={onApply} onSelect={(id) => { setSelId(id); setFocusName({ id, t: Date.now() }); }} onNewDevice={openNew} />}
         <section className="card plan-card">
           <RoomBar data={data} editable={editing} zoom={zoom} setZoom={setZoom} onApply={onApply} />
-          {editing && <ItemToolbar data={data} item={sel} onApply={onApply} focusName={focusName && sel && focusName.id === sel.id ? focusName.t : undefined} onDelete={removeSel} onDuplicate={duplicateSel} onCopy={copySel} onPaste={paste} canPaste={!!clip.current} keys={KEY} />}
+          {editing && <ItemToolbar data={data} item={sel} onApply={onApply} focusName={focusName && sel && focusName.id === sel.id ? focusName.t : undefined} onDelete={removeSel} onDuplicate={duplicateSel} onCopy={copySel} onPaste={paste} canPaste={hasClip} keys={KEY} />}
           <div
             className="plan-scroll"
             onPointerDownCapture={() => {
