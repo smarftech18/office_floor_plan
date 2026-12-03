@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { unitDragProps, useUnitDrop } from '../lib/dnd';
 import { RACK_LEVELS } from '../lib/constants';
 import * as ops from '../lib/ops';
 import { importPhoto } from '../lib/photos';
-import type { BoxItem, Category, LayoutData, LogEntry, Model, Unit } from '../lib/types';
+import type { BoxItem, Category, LayoutData, LogEntry, Model, Place, Unit } from '../lib/types';
 import { CameraIcon, CatTag, CommitInput, StatusLabel, Thumb, fmtTime } from './ui';
 import { useCats } from './categories';
 import { ConnectionLine } from './Connections';
@@ -11,30 +12,49 @@ type Apply = (d: LayoutData, text: string) => void;
 
 const modelMap = (d: LayoutData) => new Map(d.models.map((m) => [m.id, m]));
 
-/** 機器1台の行（写真・名前・移動先・削除） */
+/** 機器を移して、変更履歴に残す（同じ場所なら何もしない） */
+export function moveUnitWithLog(data: LayoutData, unitId: string, to: Place | null, onApply: Apply) {
+  const u = data.units.find((x) => x.id === unitId);
+  if (!u) return;
+  const now = ops.isOnTray(data, u) ? 'tray' : ops.placeKey(u.place);
+  if (now === ops.placeKey(to)) return;
+  onApply(ops.moveUnit(data, unitId, to), `${ops.unitLabel(data, unitId, false)} を ${ops.placeName(data, to)} へ移動`);
+}
+
+/** 機器1台の行（写真・名前・型番・接続・状態・移動）。ドラッグして別の段や仮置きへ移せる */
 function UnitRow({ data, unit, model, onApply, onOpen, showPlace }: {
   data: LayoutData; unit: Unit; model: Model; onApply: Apply; onOpen: (id: string) => void; showPlace?: boolean;
 }) {
   const opts = useMemo(() => ops.placeOptions(data), [data]);
   const key = ops.isOnTray(data, unit) ? 'tray' : ops.placeKey(unit.place);
   return (
-    <div className="unit-row">
+    <div className="unit-row draggable" {...unitDragProps(unit.id)} title="ドラッグして、平面図のラックの段や仮置きへ移せます">
+      <span className="grip" aria-hidden="true">⋮⋮</span>
       <Thumb model={model} />
       <button className="info" onClick={() => onOpen(unit.id)} title="詳細を開く">
-        <CatTag cat={model.cat}>{model.name}</CatTag>
-        <span className="small muted mono">{model.modelNo || '型番未登録'}</span>
-        {showPlace && <span className="small muted">{unit.prev && ops.isOnTray(data, unit) ? `元: ${ops.placeName(data, unit.prev)}` : ops.placeName(data, unit.place)}</span>}
+        <span className="unit-name" title={model.name}><CatTag cat={model.cat}>{model.name}</CatTag></span>
+        <span className="small muted mono ellipsis">{model.modelNo || '型番未登録'}</span>
+        {showPlace && <span className="small muted ellipsis">{unit.prev && ops.isOnTray(data, unit) ? `元: ${ops.placeName(data, unit.prev)}` : ops.placeName(data, unit.place)}</span>}
         <ConnectionLine data={data} unitId={unit.id} />
         <StatusLabel status={unit.status} />
       </button>
-      <select
-        className="select" aria-label={`${model.name} の置き場所`} value={key}
-        onChange={(e) => onApply(ops.moveUnit(data, unit.id, ops.parsePlaceKey(e.target.value)), `${model.name} を ${ops.placeName(data, ops.parsePlaceKey(e.target.value))} へ移動`)}
-      >
-        {opts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-      </select>
+      <label className="move-btn" title="移動先を選ぶ">
+        移動
+        <select
+          aria-label={`${model.name} の移動先`} value={key}
+          onChange={(e) => moveUnitWithLog(data, unit.id, ops.parsePlaceKey(e.target.value), onApply)}
+        >
+          {opts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+        </select>
+      </label>
     </div>
   );
+}
+
+/** パネルの段（落とし先） */
+function LevelBox({ data, onApply, place, children }: { data: LayoutData; onApply: Apply; place: Place | null; children: ReactNode }) {
+  const { over, props } = useUnitDrop((id) => moveUnitWithLog(data, id, place, onApply));
+  return <div className={'level' + (over ? ' drop-over' : '')} {...props}>{children}</div>;
 }
 
 // ---------------------------------------------------------------
@@ -73,7 +93,7 @@ export function ContainerPanel({ data, item, onApply, onOpenUnit, onAddAt, renam
         {Array.from({ length: L }, (_, lv) => {
           const units = ops.unitsAt(data, item.id, lv);
           return (
-            <div key={lv} className="level">
+            <LevelBox key={lv} data={data} onApply={onApply} place={{ itemId: item.id, level: lv }}>
               <div className="level-head">
                 <b>{L === 3 ? RACK_LEVELS[lv] : '上に置いてあるもの'}（{units.length}）</b>
                 <button className="btn" style={{ height: 32, fontSize: 12 }} onClick={() => onAddAt(ops.placeKey({ itemId: item.id, level: lv }))}>＋ ここに機器を置く</button>
@@ -82,8 +102,8 @@ export function ContainerPanel({ data, item, onApply, onOpenUnit, onAddAt, renam
                 const m = models.get(u.modelId);
                 return m ? <UnitRow key={u.id} data={data} unit={u} model={m} onApply={onApply} onOpen={onOpenUnit} /> : null;
               })}
-              {units.length === 0 && <span className="small muted">空き</span>}
-            </div>
+              {units.length === 0 && <span className="small muted">空き（機器をドラッグして置けます）</span>}
+            </LevelBox>
           );
         })}
       </div>
@@ -232,8 +252,9 @@ export function PlaceForm({ data, init, onApply, onClose }: {
 export function TrayPanel({ data, onApply, onOpenUnit }: { data: LayoutData; onApply: Apply; onOpenUnit: (id: string) => void }) {
   const models = modelMap(data);
   const units = data.units.filter((u) => ops.isOnTray(data, u));
+  const { over, props } = useUnitDrop((id) => moveUnitWithLog(data, id, null, onApply));
   return (
-    <section className="card">
+    <section className={'card' + (over ? ' drop-over' : '')} {...props}>
       <div className="card-head">
         <h2>仮置き・未配置（{units.length}台）</h2>
         <span className="small muted">新着・掃除中など</span>
@@ -254,7 +275,7 @@ export function TrayPanel({ data, onApply, onOpenUnit }: { data: LayoutData; onA
             </div>
           );
         })}
-        {units.length === 0 && <span className="small muted">ありません</span>}
+        {units.length === 0 && <span className="small muted">ありません（機器をここへドラッグすると仮置きにできます）</span>}
       </div>
     </section>
   );

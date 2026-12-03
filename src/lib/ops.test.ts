@@ -263,15 +263,33 @@ describe('ラックのコピー', () => {
     expect(ops.duplicateItem(d, 'A', true)!.item.name).toBe('POS検証棚 のコピー');
   });
 
-  it('元を消しても、コピーしておいたものは貼り付けられる・貼るたびにずれる', () => {
+  it('元を消しても、コピーしておいたものは貼り付けられる', () => {
     let d = withUnits();
     const clip = ops.copyItem(d, 'A', true)!;
     d = ops.removeItem(d, 'A').data;
     const p1 = ops.pasteItem(d, clip, 1);
     const p2 = ops.pasteItem(p1.data, clip, 2);
-    const b1 = p1.item as BoxItem, b2 = p2.item as BoxItem;
-    expect([b2.x - b1.x, b2.y - b1.y]).toEqual([1, 1]);
     expect(p2.unitCount).toBe(2);
+    expect(ops.overlappingIds(p2.data).size).toBe(0);
+  });
+
+  it('貼り付け・複製・追加は、ほかと重ならない空き場所に置く', () => {
+    let d = withUnits();
+    expect(ops.overlappingIds(d).size).toBe(0);
+    for (let i = 0; i < 3; i++) d = ops.duplicateItem(d, 'A', true)!.data;
+    d = ops.addItem(d, 'rack').data;
+    d = ops.addItem(d, 'desk').data;
+    expect(ops.overlappingIds(d).size).toBe(0);
+  });
+
+  it('重なりを見つける', () => {
+    const d = ops.updateItem(base(), 'U', { x: 5, y: 0 }); // ラックA(0..7)と重なる
+    expect([...ops.overlappingIds(d)].sort()).toEqual(['A', 'U']);
+  });
+
+  it('空き場所がなければ null', () => {
+    const d = { ...base(), items: [{ id: 'x', kind: 'rack' as const, name: 'x', x: 0, y: 0, w: 40, h: 40 }] };
+    expect(ops.findFreeSpot(d, 2, 2, 10, 10)).toBeNull();
   });
 });
 

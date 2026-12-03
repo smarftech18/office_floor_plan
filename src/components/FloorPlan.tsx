@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as RPointerEvent } from 'react';
+import { UNIT_MIME, isUnitDrag, unitDragProps } from '../lib/dnd';
 import { RACK_KEYS, RACK_LEVELS, WALL_JP, toM } from '../lib/constants';
 import { CHIP_H, fitShelf } from '../lib/fit';
-import { clamp, connectionsOf, levelsOf, unitLabel } from '../lib/ops';
-import type { BoxItem, Category, Item, LayoutData, Model, Unit, WallItem, WallSide } from '../lib/types';
+import { clamp, connectionsOf, levelsOf, overlappingIds, unitLabel } from '../lib/ops';
+import type { BoxItem, Category, Item, LayoutData, Model, Place, Unit, UnitStatus, WallItem, WallSide } from '../lib/types';
 import { isWall } from '../lib/types';
-import { CatTag } from './ui';
+import { CatTag, StatusLabel } from './ui';
 import { useCats } from './categories';
 
 type Mode = 'move' | 'nw' | 'ne' | 'sw' | 'se';
@@ -18,21 +19,53 @@ export interface FloorPlanProps {
   hitIds: Set<string> | null; // 検索に当たった置き場所（null=検索していない）
   linkedIds: Set<string>; // 選択中の置き場所の機器と接続している機器がある置き場所
   filterCat: Category | null;
+  filterStatus: UnitStatus | null;
   zoom: number;
   onPreview: (d: LayoutData) => void;
   onCommit: (d: LayoutData, text: string, before: LayoutData) => void;
   onRename: (id: string) => void; // ダブルクリックで名前の変更へ
+  scrollTo: { id: string; t: number } | null; // この置き場所が見えるようにスクロールする合図
+  onDropUnit: (unitId: string, place: Place) => void; // 機器をドラッグしてラックの段に落としたとき
 }
 
 type UnitWithModel = { unit: Unit; model: Model };
 
-export function FloorPlan({ data, editable, selId, onSelect, hitIds, linkedIds, filterCat, zoom, onPreview, onCommit, onRename }: FloorPlanProps) {
+export function FloorPlan({ data, editable, selId, onSelect, hitIds, linkedIds, filterCat, filterStatus, zoom, onPreview, onCommit, onRename, scrollTo, onDropUnit }: FloorPlanProps) {
   const { cols: C, rows: R } = data.room;
   const planRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
   const [planW, setPlanW] = useState(800);
   const [hover, setHover] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<Place | null>(null); // 機器をドラッグ中に、落とす先の段
+
+  /** ポインターの高さから、どの段に落とすかを決める（見出しの下を段数で等分） */
+  const levelAt = (e: DragEvent, L: number) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const head = 18;
+    return clamp(Math.floor(((e.clientY - r.top - head) / Math.max(1, r.height - head)) * L), 0, L - 1);
+  };
+  const dropHandlers = (it: BoxItem, L: number) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!isUnitDrag(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const level = levelAt(e, L);
+      if (!dropAt || dropAt.itemId !== it.id || dropAt.level !== level) setDropAt({ itemId: it.id, level });
+      setHover(null);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!(e.currentTarget as Node).contains(e.relatedTarget as Node)) setDropAt((p) => (p?.itemId === it.id ? null : p));
+    },
+    onDrop: (e: DragEvent) => {
+      const id = e.dataTransfer.getData(UNIT_MIME);
+      const level = levelAt(e, L);
+      setDropAt(null);
+      if (!id) return;
+      e.preventDefault();
+      onDropUnit(id, { itemId: it.id, level });
+    },
+  });
 
   useEffect(() => {
     const el = planRef.current;
@@ -41,6 +74,12 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, linkedIds, 
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!scrollTo || !planRef.current) return;
+    const el = planRef.current.querySelector(`[data-item-id="${CSS.escape(scrollTo.id)}"]`);
+    el?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+  }, [scrollTo]);
 
   // 置き場所ごとの機器（段ごと）
   const byPlace = useMemo(() => {
@@ -60,6 +99,10 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, linkedIds, 
   }, [data]);
 
   const cell = planW / C;
+  // 絞り込み（区分・状態）に合う機器か。合わないものは薄く表示する
+  const match = (m: Model, u: Unit) => (!filterCat || m.cat === filterCat) && (!filterStatus || u.status === filterStatus);
+  // 配置編集中は、ほかと重なっているものを赤枠で知らせる
+  const overlapIds = useMemo(() => (editable ? overlappingIds(data) : new Set<string>()), [data, editable]);
 
   // ---------- ドラッグ ----------
   const startDrag = (it: Item, mode: Mode) => (e: RPointerEvent) => {
@@ -154,10 +197,13 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, linkedIds, 
         const dim = hitIds !== null && !hitIds.has(it.id);
         const hit = hitIds !== null && hitIds.has(it.id);
         const linked = linkedIds.has(it.id) && !sel;
+        const overlap = overlapIds.has(it.id);
+        const dropLevel = dropAt?.itemId === it.id ? dropAt.level : null;
         return (
           <div
             key={it.id}
-            className={`box ${it.kind}${sel ? ' sel' : ''}${dim ? ' dim' : ''}${hit && !sel ? ' hit' : ''}${linked ? ' linked' : ''}`}
+            data-item-id={it.id}
+            className={`box ${it.kind}${sel ? ' sel' : ''}${dim ? ' dim' : ''}${hit && !sel ? ' hit' : ''}${linked ? ' linked' : ''}${overlap ? ' overlap' : ''}${dropLevel !== null ? ' drop-box' : ''}`}
             style={{ left: pct(it.x, C), top: pct(it.y, R), width: pct(it.w, C), height: pct(it.h, R) }}
             onPointerDown={startDrag(it, 'move')}
             onDoubleClick={(e) => { e.stopPropagation(); onRename(it.id); }}
@@ -165,12 +211,14 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, linkedIds, 
             onPointerEnter={() => { if (!drag.current && levels) setHover(it.id); }}
             onPointerLeave={() => setHover((h) => (h === it.id ? null : h))}
             title={levels ? undefined : it.name}
+            {...(levels ? dropHandlers(it, levels.length) : {})}
           >
+            {dropLevel !== null && levels && <span className="drop-label">{levels.length === 3 ? RACK_LEVELS[dropLevel] : it.name}に置く</span>}
             <div className="bhead">
               <span className="bname">{it.name}</span>
               <span className="bsub mono">{sel ? `${toM(it.w)}×${toM(it.h)}m` : levels ? `${total}台` : ''}</span>
             </div>
-            {levels && <BoxContents it={it} levels={levels} cell={cell} filterCat={filterCat} />}
+            {levels && <BoxContents it={it} levels={levels} cell={cell} match={match} dropLevel={dropLevel} chipsDraggable={!editable} />}
             {sel && editable && (['nw', 'ne', 'sw', 'se'] as const).map((m) => (
               <span
                 key={m}
@@ -187,7 +235,9 @@ export function FloorPlan({ data, editable, selId, onSelect, hitIds, linkedIds, 
   );
 }
 
-function BoxContents({ it, levels, cell, filterCat }: { it: BoxItem; levels: UnitWithModel[][]; cell: number; filterCat: Category | null }) {
+function BoxContents({ it, levels, cell, match, dropLevel, chipsDraggable }: {
+  it: BoxItem; levels: UnitWithModel[][]; cell: number; match: (m: Model, u: Unit) => boolean; dropLevel: number | null; chipsDraggable: boolean;
+}) {
   const cats = useCats();
   const L = levels.length;
   const usableH = it.h * cell - 7 - 16;
@@ -198,7 +248,7 @@ function BoxContents({ it, levels, cell, filterCat }: { it: BoxItem; levels: Uni
     return (
       <div className="dots">
         {levels.flat().map(({ unit, model }) => (
-          <span key={unit.id} className="dot" title={model.name} style={{ background: cats.get(model.cat).solid, opacity: filterCat && filterCat !== model.cat ? 0.2 : 1 }} />
+          <span key={unit.id} className={`dot st-${unit.status}`} title={model.name + statusSuffix(unit)} style={{ background: cats.get(model.cat).solid, opacity: match(model, unit) ? 1 : 0.2 }} {...(chipsDraggable ? unitDragProps(unit.id) : {})} />
         ))}
       </div>
     );
@@ -210,15 +260,16 @@ function BoxContents({ it, levels, cell, filterCat }: { it: BoxItem; levels: Uni
       {levels.map((xs, i) => {
         const f = fitShelf(xs, (x) => x.model.short, availW, lines);
         return (
-          <div key={i} className="shelf" style={{ height: Math.floor(shelfH) }}>
+          <div key={i} className={'shelf' + (dropLevel === i ? ' drop' : '')} style={{ height: Math.floor(shelfH) }}>
             <span className="k">{L === 3 ? RACK_KEYS[i] : '・'}</span>
             <div className="chips">
               {f.shown.map(({ unit, model }) => {
                 const c = cats.get(model.cat);
-                const faded = filterCat && filterCat !== model.cat ? ' faded' : '';
+                const cls = `${match(model, unit) ? '' : ' faded'} st-${unit.status}${chipsDraggable ? ' drag' : ''}`;
+                const common = { key: unit.id, title: model.name + statusSuffix(unit), ...(chipsDraggable ? unitDragProps(unit.id) : {}) };
                 return f.mode === 'text'
-                  ? <span key={unit.id} className={'chip' + faded} title={model.name} style={{ background: c.bg, color: c.fg }}>{model.short}</span>
-                  : <span key={unit.id} className={'chip ini' + faded} title={model.name} style={{ background: c.solid, color: c.onSolid }}>{c.initial}</span>;
+                  ? <span {...common} className={'chip' + cls} style={{ background: c.bg, color: c.fg }}>{model.short}</span>
+                  : <span {...common} className={'chip ini' + cls} style={{ background: c.solid, color: c.onSolid }}>{c.initial}</span>;
               })}
               {f.more > 0 && <span className="chip more">+{f.more}</span>}
               {xs.length === 0 && <span className="chip empty">空き</span>}
@@ -229,6 +280,9 @@ function BoxContents({ it, levels, cell, filterCat }: { it: BoxItem; levels: Uni
     </>
   );
 }
+
+const STATUS_JP: Record<UnitStatus, string> = { ok: '', testing: '検証中', broken: '故障・使用不可', lent: '貸出中' };
+const statusSuffix = (u: Unit) => (u.status === 'ok' ? '' : `（${STATUS_JP[u.status]}）`);
 
 function WallView({ it, C, R, sel, onDown, onDouble }: { it: WallItem; C: number; R: number; sel: boolean; onDown: (e: RPointerEvent) => void; onDouble: () => void }) {
   const horiz = it.wall === 'top' || it.wall === 'bottom';
@@ -277,6 +331,7 @@ function Popover({ data, it, levels, C, R }: { data: LayoutData; it: BoxItem; le
               return (
                 <span key={unit.id} className="pop-unit">
                   <CatTag cat={model.cat}>{model.name}</CatTag>
+                  {unit.status !== 'ok' && <StatusLabel status={unit.status} />}
                   {partners.length > 0 && <span className="pop-link">↔ {partners.join('、')}</span>}
                 </span>
               );

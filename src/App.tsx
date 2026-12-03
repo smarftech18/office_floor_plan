@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ContainerPanel, HistoryPanel, PlaceForm, SearchResults, TrayPanel, searchUnits, type PlaceFormState } from './components/Panels';
+import { ContainerPanel, HistoryPanel, PlaceForm, SearchResults, TrayPanel, moveUnitWithLog, searchUnits, type PlaceFormState } from './components/Panels';
+import { STATUSES } from './lib/constants';
 import { FloorPlan } from './components/FloorPlan';
 import { Header, SnapshotDialog } from './components/Header';
 import { ItemToolbar, Palette, RoomBar } from './components/EditTools';
@@ -12,7 +13,7 @@ import { CategoryProvider, useCats } from './components/categories';
 import { exportToFile, importFromFile } from './lib/exportImport';
 import * as ops from './lib/ops';
 import { toSaved, useStore } from './lib/store';
-import type { BoxItem, Category, LayoutData } from './lib/types';
+import type { BoxItem, Category, LayoutData, UnitStatus } from './lib/types';
 import { isWall } from './lib/types';
 
 export default function App() {
@@ -33,6 +34,7 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
   const [zoom, setZoom] = useState(1);
   const [query, setQuery] = useState('');
   const [filterCat, setFilterCat] = useState<Category | null>(null);
+  const [filterStatus, setFilterStatus] = useState<UnitStatus | null>(null);
   const [form, setForm] = useState<(PlaceFormState & { n: number }) | null>(null);
   const [openUnit, setOpenUnit] = useState<string | null>(null);
   const [showSnaps, setShowSnaps] = useState(false);
@@ -55,11 +57,27 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
   const sel = data.items.find((i) => i.id === selId);
   const onApply = useCallback((d: LayoutData, text: string) => apply(d, text), [apply]);
 
+  // 置き場所を選んで、平面図をそこまでスクロールする
+  const [scrollTo, setScrollTo] = useState<{ id: string; t: number } | null>(null);
+  const showPlace = useCallback((id: string) => { setSelId(id); setScrollTo({ id, t: Date.now() }); }, []);
+
   // 検索に当たった置き場所
   const hitIds = useMemo(() => {
     if (!query.trim()) return null;
     return new Set(searchUnits(data, query).filter((u) => !ops.isOnTray(data, u)).map((u) => u.place!.itemId));
   }, [data, query]);
+
+  // 検索語を打ち終えて（0.4秒）、見つかった場所が1か所だけなら、そのラックを選んで表示する
+  const hitRef = useRef(hitIds);
+  hitRef.current = hitIds;
+  useEffect(() => {
+    if (!query.trim()) return;
+    const t = window.setTimeout(() => {
+      const h = hitRef.current;
+      if (h && h.size === 1) showPlace([...h][0]);
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [query, showPlace]);
 
   // 選択中の置き場所の機器とつながっている機器の置き場所
   const linkedIds = useMemo(() => {
@@ -73,6 +91,12 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
     }
     return s;
   }, [data, selId]);
+
+  const statusCounts = useMemo(() => {
+    const c: Record<string, number> = {};
+    data.units.forEach((u) => { c[u.status] = (c[u.status] ?? 0) + 1; });
+    return c;
+  }, [data]);
 
   const counts = useMemo(() => {
     const models = new Map(data.models.map((m) => [m.id, m]));
@@ -194,6 +218,16 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
         <button className="btn" style={{ height: 34 }} onClick={() => setShowCats(true)}>区分を編集</button>
         <button className="btn" style={{ height: 34 }} onClick={() => setShowConns(true)}><LinkIcon size={14} />接続の一覧 <span className="mono small">{data.connections.length}</span></button>
       </div>
+      <div className="filterbar sub">
+        <span className="small muted">状態で絞り込み</span>
+        <button className={'pill' + (filterStatus === null ? ' on' : '')} onClick={() => setFilterStatus(null)}>すべて</button>
+        {STATUSES.filter((s) => s.key !== 'ok').map((s) => (
+          <button key={s.key} className={'pill' + (filterStatus === s.key ? ' on' : '')} onClick={() => setFilterStatus(filterStatus === s.key ? null : s.key)}>
+            <span className={`st-mark st-${s.key}`} />{s.label} <span className="mono small">{statusCounts[s.key] ?? 0}</span>
+          </button>
+        ))}
+        <span className="small muted">（使用可 {statusCounts.ok ?? 0}台）</span>
+      </div>
       <main className="main">
         {editing && <Palette data={data} onApply={onApply} onSelect={(id) => { setSelId(id); setFocusName({ id, t: Date.now() }); }} onNewDevice={openNew} />}
         <section className="card plan-card">
@@ -208,8 +242,10 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
             }}
           >
             <FloorPlan
-              data={data} editable={editing} selId={selId} onSelect={setSelId} hitIds={hitIds} linkedIds={linkedIds} filterCat={filterCat} zoom={zoom}
+              data={data} editable={editing} selId={selId} onSelect={setSelId} hitIds={hitIds} linkedIds={linkedIds} filterCat={filterCat} filterStatus={filterStatus} zoom={zoom}
+              onDropUnit={(unitId, place) => moveUnitWithLog(data, unitId, place, onApply)}
               onRename={(id) => { setSelId(id); if (editing) setFocusName({ id, t: Date.now() }); else setRenameToken(Date.now()); }}
+              scrollTo={scrollTo}
               onPreview={(d) => dispatch({ type: 'preview', data: d })}
               onCommit={(d, text, before) => dispatch({ type: 'apply', data: d, text, before })}
             />
@@ -220,13 +256,16 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
                 <span className="chip ini" style={{ background: c.solid, color: c.onSolid }}>{c.initial}</span>{c.label}
               </span>
             ))}
-            <span>ラックにマウスを乗せると中身を全部表示／クリックで右に一覧</span>
+            <span className="legend-st"><span className="chip st-testing" style={{ background: '#E4E7E2', color: '#3D4643' }}>例</span>検証中</span>
+            <span className="legend-st"><span className="chip st-broken" style={{ background: '#E4E7E2', color: '#3D4643' }}>例</span>故障</span>
+            <span className="legend-st"><span className="chip st-lent" style={{ background: '#E4E7E2', color: '#3D4643' }}>例</span>貸出中</span>
+            <span>ラックにマウスを乗せると中身を全部表示／クリックで右に一覧／機器はドラッグで別の段・仮置きへ移せます</span>
             {linkedIds.size > 0 && <span className="linked-legend"><span className="linked-sample" />選択中のラックの機器とつながっている機器がある場所</span>}
           </div>
         </section>
         <aside className="side">
           {form && <PlaceForm key={form.n} data={data} init={form} onApply={onApply} onClose={() => setForm(null)} />}
-          {query.trim() && <SearchResults data={data} query={query} onSelectPlace={setSelId} onOpenUnit={setOpenUnit} />}
+          {query.trim() && <SearchResults data={data} query={query} onSelectPlace={showPlace} onOpenUnit={setOpenUnit} />}
           {sel && ops.levelsOf(sel) > 0 && (
             <ContainerPanel data={data} item={sel as BoxItem} onApply={onApply} onOpenUnit={setOpenUnit} onAddAt={(loc) => openForm(loc, 'pick')} renameToken={renameToken} />
           )}
@@ -235,8 +274,8 @@ function AppBody({ store }: { store: ReturnType<typeof useStore> }) {
         </aside>
       </main>
       {toast && <div key={toast.id} className="toast" role="status">{toast.text}</div>}
-      {openUnit && <UnitDialog data={data} unitId={openUnit} onApply={onApply} onClose={() => setOpenUnit(null)} onSelectPlace={setSelId} />}
-      {showConns && <ConnectionsDialog data={data} onApply={onApply} onClose={() => setShowConns(false)} onSelectPlace={setSelId} />}
+      {openUnit && <UnitDialog data={data} unitId={openUnit} onApply={onApply} onClose={() => setOpenUnit(null)} onSelectPlace={showPlace} />}
+      {showConns && <ConnectionsDialog data={data} onApply={onApply} onClose={() => setShowConns(false)} onSelectPlace={showPlace} />}
       {showCats && <CategoryDialog data={data} onApply={onApply} onClose={() => setShowCats(false)} />}
       {showSnaps && (
         <SnapshotDialog

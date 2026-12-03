@@ -92,6 +92,7 @@ export function ItemToolbar({ data, item, onApply, focusName, onDelete, onDuplic
     <div className="bar" style={{ minHeight: 36 }}>
       <label className="inline-field">名前<CommitInput key={item.id + 'n'} value={item.name} onCommit={rename} width={130} focusToken={focusName} /></label>
       {dupName && <span className="small" style={{ color: '#92400E' }}>同じ名前がほかにもあります</span>}
+      {!isWall(item) && ops.overlappingIds(data).has(item.id) && <span className="small" style={{ color: 'var(--danger)', fontWeight: 700 }}>ほかと重なっています</span>}
       {isWall(item) ? (
         <>
           <label className="inline-field">幅<CommitInput key={item.id + 'l'} className="input mono num" type="number" step={CELL_M} min={0.5} value={toM(item.len)}

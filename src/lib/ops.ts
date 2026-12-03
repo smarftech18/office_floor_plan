@@ -82,6 +82,51 @@ export function nextRackId(d: LayoutData): string {
   return 'R' + n;
 }
 
+// ---------- 重なり・空いている場所 ----------
+
+type Rect = { x: number; y: number; w: number; h: number };
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** ほかと重なっているもの（床に置くものだけ） */
+export function overlappingIds(d: LayoutData): Set<string> {
+  const boxes = d.items.filter((i): i is BoxItem => !isWall(i));
+  const s = new Set<string>();
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      if (overlaps(boxes[i], boxes[j])) { s.add(boxes[i].id); s.add(boxes[j].id); }
+    }
+  }
+  return s;
+}
+
+/** (x0, y0) にいちばん近い、ほかと重ならずに w×h が置ける場所。なければ null */
+export function findFreeSpot(d: LayoutData, w: number, h: number, x0: number, y0: number, ignoreId?: string): { x: number; y: number } | null {
+  const { cols, rows } = d.room;
+  if (w > cols || h > rows) return null;
+  const boxes = d.items.filter((i): i is BoxItem => !isWall(i) && i.id !== ignoreId);
+  const free = (x: number, y: number) => x >= 0 && y >= 0 && x + w <= cols && y + h <= rows && !boxes.some((b) => overlaps({ x, y, w, h }, b));
+  const maxR = Math.max(cols, rows);
+  for (let r = 0; r <= maxR; r++) {
+    const ring: { x: number; y: number; dist: number }[] = [];
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dy = -r; dy <= r; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        ring.push({ x: x0 + dx, y: y0 + dy, dist: dx * dx + dy * dy });
+      }
+    }
+    ring.sort((a, b) => a.dist - b.dist || a.y - b.y || a.x - b.x);
+    const hit = ring.find((p) => free(p.x, p.y));
+    if (hit) return { x: hit.x, y: hit.y };
+  }
+  return null;
+}
+
+/** 空いている場所に置き直す（なければそのまま） */
+function placeFree(d: LayoutData, item: BoxItem, x0: number, y0: number): BoxItem {
+  const spot = findFreeSpot(d, item.w, item.h, x0, y0, item.id);
+  return spot ? { ...item, ...spot } : item;
+}
+
 export type NewItemKind = 'rack' | 'desk' | 'pillar' | 'door' | 'window';
 
 /** 部屋の中央に追加する */
@@ -96,7 +141,8 @@ export function addItem(d: LayoutData, kind: NewItemKind): { data: LayoutData; i
     const size = kind === 'rack' ? [4, 7] : kind === 'desk' ? [4, 2] : [1, 1];
     const id = kind === 'rack' ? nextRackId(d) : uid(kind);
     const name = kind === 'rack' ? 'ラック' + id : kind === 'desk' ? '机' : '柱';
-    item = { id, kind, name, w: size[0], h: size[1], x: Math.max(0, Math.floor((cols - size[0]) / 2)), y: Math.max(0, Math.floor((rows - size[1]) / 2)) };
+    const box: BoxItem = { id, kind, name, w: size[0], h: size[1], x: Math.max(0, Math.floor((cols - size[0]) / 2)), y: Math.max(0, Math.floor((rows - size[1]) / 2)) };
+    item = placeFree(d, fitItem(box, cols, rows) as BoxItem, box.x, box.y); // 中央に近い空き場所
   }
   item = fitItem(item, cols, rows);
   return { data: { ...d, items: [...d.items, item] }, item };
@@ -143,7 +189,7 @@ function copyName(it: Item, newId: string): string {
 }
 
 /**
- * 貼り付け。n 回目ほど右下にずらす。
+ * 貼り付け。元の位置にいちばん近い空き場所に置く（入口・窓は n 回目ほど壁に沿ってずらす）。
  * 機器は「同じ機種の別の1台」として作る（状態は使用可・メモと接続は引き継がない）
  */
 export function pasteItem(d: LayoutData, clip: ItemClip, n = 1): { data: LayoutData; item: Item; unitCount: number } {
@@ -153,7 +199,8 @@ export function pasteItem(d: LayoutData, clip: ItemClip, n = 1): { data: LayoutD
     item = { ...src, id: uid(src.kind), pos: src.pos + src.len * n };
   } else {
     const id = src.kind === 'rack' ? nextRackId(d) : uid(src.kind);
-    item = { ...src, id, name: copyName(src, id), x: src.x + n, y: src.y + n };
+    const box = fitItem({ ...src, id, name: copyName(src, id) }, d.room.cols, d.room.rows) as BoxItem;
+    item = placeFree(d, box, src.x, src.y); // 元の位置にいちばん近い空き場所
   }
   item = fitItem(item, d.room.cols, d.room.rows);
   const models = new Set(d.models.map((m) => m.id));
