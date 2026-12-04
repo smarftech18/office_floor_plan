@@ -41,4 +41,6 @@ export const saveState = (st: SavedState) => run('kv', 'readwrite', (s) => s.put
 
 export const getPhoto = (id: string) => run<Blob>('photos', 'readonly', (s) => s.get(id));
 export const putPhoto = (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id)).then(() => undefined);
+export const listPhotoIds = () => run<IDBValidKey[]>('photos', 'readonly', (s) => s.getAllKeys()).then((k) => (k ?? []).map(String));
+export const deletePhotos = (ids: string[]) => run('photos', 'readwrite', (s) => { ids.forEach((id) => s.delete(id)); }).then(() => undefined);
 export const clearPhotos = () => run('photos', 'readwrite', (s) => s.clear()).then(() => undefined);

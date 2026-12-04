@@ -6,7 +6,12 @@ import { uid } from './ops';
 const MAX_SIDE = 1200;
 
 /** 長辺1200pxのJPEGに縮小して保存し、写真IDを返す */
+/** 取り込める写真ファイルの大きさの上限 */
+export const MAX_PHOTO_FILE_BYTES = 30 * 1024 * 1024;
+
 export async function importPhoto(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('画像ファイルではありません');
+  if (file.size > MAX_PHOTO_FILE_BYTES) throw new Error(`写真が大きすぎます（上限 ${MAX_PHOTO_FILE_BYTES / 1024 / 1024}MB）`);
   const bmp = await createImageBitmap(file);
   const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * scale);
@@ -52,7 +57,5 @@ export const blobToDataUrl = (b: Blob) =>
     r.onerror = () => rej(r.error);
     r.readAsDataURL(b);
   });
-
-export const dataUrlToBlob = (s: string) => fetch(s).then((r) => r.blob());
 
 export const forgetPhotoUrls = () => { urlCache.forEach((u) => URL.revokeObjectURL(u)); urlCache.clear(); };

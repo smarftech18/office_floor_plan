@@ -1,8 +1,9 @@
 // ===== アプリの状態管理（元に戻す・やり直す・変更履歴・版・自動保存） =====
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { initialData } from './constants';
-import { loadState, saveState } from './db';
-import { normalizeData, uid } from './ops';
+import { deletePhotos, listPhotoIds, loadState, saveState } from './db';
+import { photoIdsIn, uid } from './ops';
+import { sanitizeData, sanitizeSaved } from './sanitize';
 import type { LayoutData, LogEntry, SavedState, Snapshot } from './types';
 
 const MAX_UNDO = 100;
@@ -54,7 +55,11 @@ export function reducer(s: StoreState, a: Action): StoreState {
       return { ...s, data: next.data, past: [...s.past, { data: s.data, text: next.text }], future: rest, log: [entry(`やり直した：${next.text}`), ...s.log].slice(0, MAX_LOG) };
     }
     case 'load':
-      return { data: normalizeData(a.saved.data), past: [], future: [], log: a.saved.log ?? [], snapshots: a.saved.snapshots ?? [] };
+    {
+      // 保存データや読み込んだファイルは、壊れていても画面が止まらないよう検査・修復してから使う
+      const saved = sanitizeSaved(a.saved);
+      return { data: saved.data, past: [], future: [], log: saved.log, snapshots: saved.snapshots };
+    }
     case 'snapshotSave': {
       const snap: Snapshot = { id: uid('s'), name: a.name, at: new Date().toISOString(), data: s.data };
       return { ...s, snapshots: [snap, ...s.snapshots], log: [entry(`版「${a.name}」を保存`), ...s.log].slice(0, MAX_LOG) };
@@ -63,7 +68,7 @@ export function reducer(s: StoreState, a: Action): StoreState {
       const snap = s.snapshots.find((x) => x.id === a.id);
       if (!snap) return s;
       const text = `版「${snap.name}」に戻した`;
-      return { ...s, data: normalizeData(snap.data), past: [...s.past, { data: s.data, text }].slice(-MAX_UNDO), future: [], log: [entry(text), ...s.log].slice(0, MAX_LOG) };
+      return { ...s, data: sanitizeData(snap.data), past: [...s.past, { data: s.data, text }].slice(-MAX_UNDO), future: [], log: [entry(text), ...s.log].slice(0, MAX_LOG) };
     }
     case 'snapshotDelete':
       return { ...s, snapshots: s.snapshots.filter((x) => x.id !== a.id) };
@@ -81,7 +86,14 @@ export function useStore() {
 
   useEffect(() => {
     loadState()
-      .then((saved) => { if (saved?.data) dispatch({ type: 'load', saved }); })
+      .then(async (saved) => {
+        if (saved?.data) dispatch({ type: 'load', saved });
+        // 起動時に、どこからも使われていない写真（外した写真など）をブラウザから消す
+        const s = sanitizeSaved(saved ?? { data: initialData() });
+        const used = photoIdsIn([s.data, ...s.snapshots.map((x) => x.data)]);
+        const unused = (await listPhotoIds()).filter((id) => !used.has(id));
+        if (unused.length) await deletePhotos(unused);
+      })
       .catch((e) => setSaveError('保存データを読み込めませんでした: ' + String(e)))
       .finally(() => setReady(true));
   }, []);

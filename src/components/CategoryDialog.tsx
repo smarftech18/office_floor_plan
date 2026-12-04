@@ -98,7 +98,7 @@ function ColorField({ value, onCommit }: { value: string; onCommit: (v: string) 
   useEffect(() => setDraft(value), [value]);
   return (
     <span className="color-field">
-      <button className="swatch-btn" aria-label={`色を選ぶ（今は ${value}）`} aria-expanded={open} style={{ background: value }} onClick={() => setOpen(!open)} />
+      <button className="swatch-btn" aria-label={`色を選ぶ（今は ${value}）`} aria-expanded={open} style={{ background: deriveColors(value).solid }} onClick={() => setOpen(!open)} />
       {open && (
         <span className="swatch-pop">
           {PRESET_COLORS.map((c) => (
