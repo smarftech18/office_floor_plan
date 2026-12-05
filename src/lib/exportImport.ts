@@ -15,17 +15,26 @@ interface ExportFile {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
+/**
+ * 書き出し。写真を1枚ずつ文字データにして部品として並べ、最後に1つのファイルにする
+ * （全体を1本の巨大な文字列にしないので、写真が多くてもメモリを使いすぎない）。
+ * サムネイルは書き出さない（読み込んだ側で必要になったときに作り直す）。
+ */
 export async function exportToFile(state: SavedState): Promise<void> {
   const ids = photoIdsIn([state.data, ...state.snapshots.map((s) => s.data)]);
-  const photos: Record<string, string> = {};
+  const head: Omit<ExportFile, 'photos'> = { format: 'workroom-map', version: 1, exportedAt: new Date().toISOString(), state };
+  const parts: BlobPart[] = [JSON.stringify(head).slice(0, -1), ',"photos":{'];
+  let first = true;
   for (const id of ids) {
     const b = await getPhoto(id);
-    if (b) photos[id] = await blobToDataUrl(b);
+    if (!b) continue;
+    parts.push((first ? '' : ',') + JSON.stringify(id) + ':' + JSON.stringify(await blobToDataUrl(b)));
+    first = false;
   }
-  const file: ExportFile = { format: 'workroom-map', version: 1, exportedAt: new Date().toISOString(), state, photos };
+  parts.push('}}');
   const d = new Date();
   const name = `workroom-map_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.json`;
-  const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' }));
+  const url = URL.createObjectURL(new Blob(parts, { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;

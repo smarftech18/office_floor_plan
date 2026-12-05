@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { STATUSES } from '../lib/constants';
 import * as ops from '../lib/ops';
-import { importPhoto, usePhotoUrl } from '../lib/photos';
+import { importPhoto, useFullPhotoUrl, useThumbUrl } from '../lib/photos';
 import type { Category, LayoutData, Model, Unit, UnitStatus } from '../lib/types';
 import { CameraIcon, StatusLabel } from './ui';
 import { useCats } from './categories';
@@ -161,7 +161,7 @@ export function UnitDialog({ data, unitId, onApply, onClose, onSelectPlace }: {
 }
 
 function PhotoTile({ id, onZoom, onDelete }: { id: string; onZoom: (id: string) => void; onDelete: () => void }) {
-  const url = usePhotoUrl(id);
+  const url = useThumbUrl(id); // 写真タイルはサムネイル。押したときだけ元の写真
   return (
     <div className="photo">
       {url ? <img src={url} alt="機器の写真" onClick={() => onZoom(id)} /> : null}
@@ -171,6 +171,6 @@ function PhotoTile({ id, onZoom, onDelete }: { id: string; onZoom: (id: string) 
 }
 
 function Lightbox({ id, onClose }: { id: string; onClose: () => void }) {
-  const url = usePhotoUrl(id);
+  const url = useFullPhotoUrl(id); // 閉じるとメモリから解放
   return <div className="lightbox" onClick={onClose}>{url && <img src={url} alt="機器の写真（拡大）" />}</div>;
 }

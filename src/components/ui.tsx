@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { STATUS } from '../lib/constants';
-import { usePhotoUrl } from '../lib/photos';
+import { useNearViewport, useThumbUrl } from '../lib/photos';
 import type { Category, Model, UnitStatus } from '../lib/types';
 import { useCats } from './categories';
 
@@ -24,8 +24,15 @@ export function CameraIcon({ size = 18 }: { size?: number }) {
 }
 
 export function Thumb({ model }: { model: Model | undefined }) {
-  const url = usePhotoUrl(model?.photoIds[0]);
-  return url ? <img className="thumb" src={url} alt="" /> : <span className="thumb"><CameraIcon /></span>;
+  // 一覧の小さな写真：サムネイルを、画面に見えてから読み込む
+  const ref = useRef<HTMLSpanElement>(null);
+  const near = useNearViewport(ref);
+  const url = useThumbUrl(model?.photoIds[0], near);
+  return (
+    <span ref={ref} className="thumb">
+      {url ? <img src={url} alt="" decoding="async" /> : <CameraIcon />}
+    </span>
+  );
 }
 
 /**
